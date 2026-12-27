@@ -10,6 +10,8 @@ Projects that aren't done yet. If a folder is here, the work is unfinished. When
 | [last-ball](last-ball/README.md) | Put it online: Netlify and Fly.io setup | Raj | 2026-12-27 |
 | [spotifymuse](spotifymuse/README.md) | Change the database password, playtest | Raj | 2026-12-27 |
 | [mac-folder-cleanup](mac-folder-cleanup/README.md) | Confirm the first batch of moves, approve the second | Raj, then Claude | 2026-12-27 |
+| [chess](chess/README.md) | Fix CI Node test-count regex for PR #5, merge #1, then build #2-#4 | AI (once Raj approves fix) | 2026-12-27 |
+| [antigravity-project-factory](antigravity-project-factory/README.md) | Fix `NODE_TEST_PATTERN` template bug, onboard Playground / Raj's App | Raj, then AI | 2026-12-27 |
 
 ## Adding a project
 

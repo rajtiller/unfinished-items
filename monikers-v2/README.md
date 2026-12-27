@@ -9,12 +9,6 @@ A Monikers / Fishbowl party game where players can join from their phones to pic
 
 ## What's left
 
-- [ ] **Raj:** deploy the latest version from the Mac. Earlier deploys re-sent the old one because stray local files blocked `git pull`. In the Monikers-v2 folder, run `git status` first: the reset below throws away uncommitted changes to tracked files.
-  ```
-  git fetch origin
-  git reset --hard origin/main
-  npm install
-  netlify deploy --prod
-  ```
+- [ ] **Raj:** deploy from the Monikers-v2 folder on the Mac: `npm install`, then `netlify deploy --prod`. The Mac copy now has the latest version, but nobody has confirmed it was deployed.
 - [ ] **Raj:** on the live site, open a room and join from a second phone. Joining has never been tested against Netlify's real storage.
 - [ ] **Raj:** add Lukas as a collaborator on the GitHub repo.

@@ -5,6 +5,8 @@ Projects that aren't done yet. If a folder is here, the work is unfinished. When
 | Project | What's left | Waiting on | Checked |
 | --- | --- | --- | --- |
 | [letter-rip](letter-rip/README.md) | Put it online: game server and website | Raj: Cloudflare secrets, Netlify import | 2026-12-27 |
+| [monikers-v2](monikers-v2/README.md) | Deploy the latest version, test joining by phone | Raj | 2026-12-27 |
+| [line-drawing-lukas-game](line-drawing-lukas-game/README.md) | Deploy the last fix, recheck, test on phones | Raj, then Claude | 2026-12-27 |
 
 ## Adding a project
 

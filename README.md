@@ -9,6 +9,7 @@ Projects that aren't done yet. If a folder is here, the work is unfinished. When
 | [line-drawing-lukas-game](line-drawing-lukas-game/README.md) | Deploy the last fix, recheck, test on phones | Raj, then Claude | 2026-12-27 |
 | [last-ball](last-ball/README.md) | Put it online: Netlify and Fly.io setup | Raj | 2026-12-27 |
 | [spotifymuse](spotifymuse/README.md) | Change the database password, playtest | Raj | 2026-12-27 |
+| [mac-folder-cleanup](mac-folder-cleanup/README.md) | Confirm the first batch of moves, approve the second | Raj, then Claude | 2026-12-27 |
 
 ## Adding a project
 

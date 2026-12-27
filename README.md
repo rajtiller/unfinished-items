@@ -19,6 +19,7 @@ Projects that aren't done yet. If a folder is here, the work is unfinished. When
 | [rajs-app](rajs-app/README.md) | Review the third preview, make product decisions | Raj | 2026-12-27 |
 | [ai-code-reviewer](ai-code-reviewer/README.md) | Decide on the optional parts | Raj | 2026-12-27 |
 | [ai-playtester](ai-playtester/README.md) | Finish the trial runs | Claude | 2026-12-27 |
+| [poker-bot](poker-bot/README.md) | **Find and push the unsaved patches**, then review the proposal | Raj | 2026-12-27 |
 
 ## Adding a project
 

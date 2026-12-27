@@ -1,0 +1,1912 @@
+From 6d16fb25feaeeac96f4122e2cf65735ed8490a6b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 6 Dec 2026 23:05:31 +0000
+Subject: [PATCH] Audit self-play results, add duplicate matches, propose
+ interface v2
+
+Evaluation (tests/baseline_bots):
+- Hand driver rebuilt around a tested settle() function, with per-hand
+  invariants (ledger, call/raise application, street closure, payouts =
+  pot, nets sum to 0) and an audit mode with unequal stacks.
+- At every decision the public state is rebuilt from action_history,
+  now emitted in the proposed canonical encoding.
+- Per-hand statistics: 95% intervals, batch-means SE, per-position split.
+- Duplicate mode: identical deals replayed with seats swapped, paired
+  standard errors, two different bots linked into one binary
+  (duplicate.sh, round_robin.sh); selfplay_study.sh replicates self-play.
+- The earlier +42 to +84 bb/100 self-play results reproduce to the chip
+  and are consistent with zero (sum z^2 = 4.77 on 6 df, p = 0.57).
+
+Docs:
+- docs/proposals/interface_v2.md and a syntax-checked draft header:
+  history grammar, opponent and match ids, hand feedback, pot and raise
+  semantics, card format, per-match state, action distributions for
+  exploitability, known-opponent strategies. Official interface unchanged.
+- Report, STATUS, ROADMAP, PROJECT and CLAUDE updated with the findings.
+
+The six baseline bots are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NWYWeR1Zc77m4DSprZ4moF
+---
+ CLAUDE.md                                     |  11 +-
+ PROJECT.md                                    |   9 +-
+ ROADMAP.md                                    |  23 +-
+ STATUS.md                                     |  50 +-
+ docs/proposals/interface_v2.md                | 337 ++++++++
+ .../poker_bot_interface_v2_draft.hpp          | 140 ++++
+ docs/reports/baseline_bots.md                 | 170 +++-
+ tests/baseline_bots/duplicate.sh              |  17 +
+ tests/baseline_bots/harness.cpp               | 743 ++++++++++++++----
+ tests/baseline_bots/round_robin.sh            |  39 +
+ tests/baseline_bots/run_all.sh                |  22 +-
+ tests/baseline_bots/selfplay_study.sh         |  39 +
+ 12 files changed, 1420 insertions(+), 180 deletions(-)
+ create mode 100644 docs/proposals/interface_v2.md
+ create mode 100644 docs/proposals/poker_bot_interface_v2_draft.hpp
+ create mode 100644 tests/baseline_bots/duplicate.sh
+ create mode 100644 tests/baseline_bots/round_robin.sh
+ create mode 100644 tests/baseline_bots/selfplay_study.sh
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 66d3d25..0483424 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ Read [PROJECT.md](PROJECT.md) first. [STATUS.md](STATUS.md) says where things st
+ 
+ ## Hard rules
+ 
+-- **Do not modify `poker_bot_interface.hpp`.** If a feature needs information the interface does not provide, report the limitation (as in `docs/reports/baseline_bots.md`) instead of inventing game state.
++- **Do not modify `poker_bot_interface.hpp`.** If a feature needs information the interface does not provide, report the limitation (as in `docs/reports/baseline_bots.md`) instead of inventing game state. Proposed changes go in `docs/proposals/interface_v2.md` for review; the draft header there is not used by any bot.
+ - **A submission is exactly two files:** `baseline_bots/<name>/<name>.cpp` and `<name>.json`. Add no other required files.
+ - **Bots never write their JSON.** Opponent observations go to `training_history.csv` (training=true) or `evaluation_history.csv` (training=false) next to the JSON. Evaluation must not read training data.
+ - **Bots use only `make_move`'s arguments**: their own cards and public state. No other files, environment variables, network or subprocesses.
+@@ -27,7 +27,14 @@ Never edit the block between the `BEGIN/END COMMON BLOCK` markers inside a bot.
+ bash tests/baseline_bots/run_all.sh
+ ```
+ 
+-It must end with `ALL CHECKS PASSED`. Use `QUICK=1` while iterating. If behaviour or results change, update the report and `STATUS.md`.
++It must end with `ALL CHECKS PASSED`. Use `QUICK=1` while iterating. It also audits the hand driver (settlement and chip conservation), rebuilds the public state from `action_history` at every decision, and runs duplicate checks. If behaviour or results change, update the report and `STATUS.md`.
++
++## Reporting results
++
++- Never call a difference noise, or a win, without a confidence interval. Win rates come with mean ± 1.96·SE from per-hand results (the harness prints them).
++- Prefer duplicate matches (`tests/baseline_bots/duplicate.sh`) and their paired intervals for bot-vs-bot comparisons.
++- A bot against itself in duplicate is exactly 0 by construction; it checks replay, not luck cancellation.
++- In duplicate matches, never let state cross passes: a bot that remembers pass 1 knows its opponent's cards in pass 2.
+ 
+ ## Style
+ 
+diff --git a/PROJECT.md b/PROJECT.md
+index 97e9040..fad4280 100644
+--- a/PROJECT.md
++++ b/PROJECT.md
+@@ -13,7 +13,11 @@ Bots may keep opponent observations in a CSV next to the JSON: `training_history
+ 
+ ## Baseline bots
+ 
+-[`baseline_bots/`](baseline_bots/) holds six reference submissions: random, passive, tight-passive, loose-aggressive, equity-based and adaptive. They serve as opponents and benchmarks for the arena and for the CFR bot. None of them is trained. The full report is in [docs/reports/baseline_bots.md](docs/reports/baseline_bots.md).
++[`baseline_bots/`](baseline_bots/) holds six reference submissions: random, passive, tight-passive, loose-aggressive, equity-based and adaptive. They serve as opponents and benchmarks for the arena and for the CFR bot. None of them is trained. The full report, including the self-play investigation and a duplicate round robin with paired confidence intervals, is in [docs/reports/baseline_bots.md](docs/reports/baseline_bots.md).
++
++## Interface proposal
++
++[docs/proposals/interface_v2.md](docs/proposals/interface_v2.md) proposes a backward-compatible revision of the interface: history encoding, opponent and match identifiers, hand feedback, exact pot and raise semantics, card format, per-match state, action probabilities for exploitability, and known-opponent strategies. It is a draft for review; the official header is unchanged.
+ 
+ ## Repository layout
+ 
+@@ -23,8 +27,9 @@ Bots may keep opponent observations in a CSV next to the JSON: `training_history
+ | `baseline_bots/<name>/<name>.cpp, .json` | One submission per bot |
+ | `tools/baseline_bots/common_block.hpp` | Shared helpers, copied into each bot by `sync_common.py` |
+ | `tools/baseline_bots/gen_preflop_table.cpp`, `update_preflop_table.py` | Preflop equity table generator |
+-| `tests/baseline_bots/` | Harness (fuzz, edge cases, scripted hands), unit tests, `run_all.sh` |
++| `tests/baseline_bots/` | Harness (fuzz, edge cases, scripted matches, duplicate matches, driver audit), unit tests, `run_all.sh`, `selfplay_study.sh`, `duplicate.sh`, `round_robin.sh` |
+ | `docs/reports/` | Reports |
++| `docs/proposals/` | Interface v2 proposal and draft header (not in use) |
+ | `docs/references.md`, `Research/` | Reading list and papers |
+ | `PROJECT.md`, `ROADMAP.md`, `STATUS.md`, `CLAUDE.md` | Project documentation |
+ 
+diff --git a/ROADMAP.md b/ROADMAP.md
+index 7d7864c..184c146 100644
+--- a/ROADMAP.md
++++ b/ROADMAP.md
+@@ -9,9 +9,26 @@ Tick items off as they are merged. See [STATUS.md](STATUS.md) for where things s
+ - [x] Precomputed preflop equity table (computed, not learned)
+ - [x] Validation harness: fuzzing, edge cases, scripted-opponent hand sequences, JSON-unchanged and file-separation checks
+ - [x] Report: [docs/reports/baseline_bots.md](docs/reports/baseline_bots.md)
+-- [ ] Confirm with the arena owners the open points in the report's "Interface limitations": the `action_history` encoding, whether `pot` includes current bets, card format, time limits, CSV location
+-- [ ] Parse `action_history` once its encoding is documented, and replace the adaptive bot's state-based inference where it is blind (preflop SB folds, river responses)
+-- [ ] Run the six bots against each other in the real arena (duplicate deals, enough hands for tight error bars) and add the results to the report
++
++## Evaluation methodology
++
++- [x] Audited hand driver: tested settlement function, per-hand chip-conservation invariants, unequal-stack audit
++- [x] Per-hand statistics: 95% intervals, batch-means SE, per-position breakdown
++- [x] Self-play investigation: the original results reproduced and shown consistent with 0, the SE validated against 20 replications, 50,000-hand runs
++- [x] Duplicate matches (seat-swapped replays of identical deals) with paired intervals; two bots in one binary; 5,000-deal round robin
++- [ ] Exploitability measurement in Kuhn and Leduc, once bots can expose action probabilities (proposal §4)
++- [ ] Known-opponent conditions (exploitation vs adaptation) on paired duplicate deals (proposal §5)
++
++## Interface (proposal, awaiting review)
++
++- [x] Draft v2 proposal: [docs/proposals/interface_v2.md](docs/proposals/interface_v2.md)
++- [ ] Review with the team and the arena owners; record the decisions on the §10 questions
++- [ ] Phase 0 (no signature change): history grammar, card format, pot and raise definitions, fresh state per match and per duplicate pass
++- [ ] Phase 1: optional hooks (match start and end, hand end, v2 decision)
++- [ ] Phase 2: action distributions and opponent-strategy delivery
++- [ ] Then: update the adaptive bot to use exact history and hand feedback (closing its blind spots), and derive Monte Carlo seeds from the information set
++- [ ] Confirm with the arena owners the open points in the report's "Interface limitations" (now covered by the v2 proposal)
++- [ ] Run the six bots against each other in the real arena with duplicate deals and paired intervals, and compare with the harness round robin
+ - [ ] Optional: an offline tool that fits the adaptive bot's priors from `training_history.csv` into `learned_parameters`, clearly marked as learned and never run during evaluation
+ 
+ ## Main bot (CFR)
+diff --git a/STATUS.md b/STATUS.md
+index b4a525f..dc21fe1 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -4,28 +4,50 @@ _Last updated: 2026-12-06_
+ 
+ ## Done
+ 
+-- **Six baseline bots** in `baseline_bots/`, each one `.cpp` plus one `.json`, written against the unmodified `poker_bot_interface.hpp`.
+-- **Validation passes** (`bash tests/baseline_bots/run_all.sh`):
+-  - every bot compiles with `-Wall -Wextra -Wpedantic -Werror`;
+-  - zero illegal actions across 90,000 fuzzed states, 14 edge cases and 2,000-hand sequences against five scripted opponents;
++- **Six baseline bots** in `baseline_bots/`, each one `.cpp` plus one `.json`, written against the unmodified `poker_bot_interface.hpp`. They were not changed by the evaluation work below.
++- **Validation passes** (`bash tests/baseline_bots/run_all.sh`, ends with `ALL CHECKS PASSED`):
++  - zero illegal actions across fuzzed states, edge cases, scripted-opponent matches and duplicate matches;
+   - JSON files are unchanged after every run;
+-  - the adaptive bot keeps training and evaluation CSVs apart and infers scripted opponents' actions correctly.
+-- **The report** is in [docs/reports/baseline_bots.md](docs/reports/baseline_bots.md).
++  - the adaptive bot keeps training and evaluation CSVs apart.
++- **Hand-driver audit.** Settlement is a tested pure function. Every hand checks chip conservation, the ledger, call and raise application, and street closure. Every decision checks that the public state can be rebuilt from `action_history`. There were zero failures in 20,000 unequal-stack audit hands and in every match.
++- **Self-play investigation.** The earlier +42 to +84 bb/100 self-play results were reproduced to the chip and are statistically consistent with 0:
++  - every 95% interval contains 0;
++  - Σz² = 4.77 on 6 degrees of freedom, p = 0.57;
++  - the standard errors match the spread of 20 independent replications per bot;
++  - 50,000-hand runs are all within 1.12 SE of 0.
++
++  Details: [report, self-play investigation](docs/reports/baseline_bots.md#self-play-investigation).
++- **Duplicate matches with paired confidence intervals.** Implemented in the harness, including two different bots in one binary. A 5,000-deal round robin is in the [report](docs/reports/baseline_bots.md#duplicate-matches). Duplicate cut the variance by a factor of 1.0 to 5.9 depending on the pair.
++- **Interface v2 proposal, for review:** [docs/proposals/interface_v2.md](docs/proposals/interface_v2.md), with a syntax-checked draft header. It covers:
++  - history encoding;
++  - opponent and match identifiers;
++  - hand feedback;
++  - pot and raise semantics;
++  - card format;
++  - per-match state;
++  - action-probability exposure for exploitability;
++  - known-opponent strategies.
++
++  **Not adopted:** the official interface is unchanged.
+ 
+ ## Training status
+ 
+ No bot is trained. All strategy parameters are hand-set (`manual_parameters`). The preflop equity table is a calculation (`computed_parameters`). `learned_parameters` is empty in every JSON.
+ 
+-## Open questions for the arena owners
++## Findings that need a decision
++
++1. **Duplicate integrity.** If a bot keeps memory between the two passes of a duplicate deal, it learns its opponent's hole cards. The arena must run each pass in a fresh process with fresh files ([proposal §3.7](docs/proposals/interface_v2.md#37-separate-persistent-state-per-evaluation-match)).
++2. **Sample sizes.** At the per-hand standard deviation of the aggressive bots (about 47 bb/hand), ±10 bb/100 at 95% needs about 850,000 independent hands. Duplicate brings that down by its variance-reduction factor. Arena evaluations should report paired duplicate intervals, not raw win rates.
++3. **Random seeds.** The baseline bots seed their random numbers from the public state, including `hand_id`. That is reproducible, but it means they are not a fixed behaviour strategy per information set. This matters only for exploitability measurement ([proposal §4.3](docs/proposals/interface_v2.md#43-what-this-means-for-the-existing-baseline-bots)).
+ 
+-These come from the report's "Interface limitations":
++## Open questions for the arena owners
+ 
+-1. Where is the `action_history` encoding documented?
+-2. Does `pot` include the current street's bets? The bots assume yes; it is configurable.
+-3. Is an all-in raise allowed when `min_raise_to > max_raise_to`? The bots assume yes.
+-4. What is the card string format, and is there a per-decision time limit?
+-5. Where may bots write CSV files, and is a fresh evaluation CSV used per match?
++1. Will the arena adopt the history grammar, card format and pot definition of proposal §3.1, §3.5 and §3.6? These need no signature change.
++2. Is an all-in raise allowed when `min_raise_to > max_raise_to`? The proposal removes that case.
++3. Is there a per-decision time limit?
++4. Where may bots write files, and is each match (and each duplicate pass) given fresh state?
++5. The reviewer questions in [proposal §10](docs/proposals/interface_v2.md#10-questions-for-reviewers).
+ 
+ ## Next
+ 
+-See [ROADMAP.md](ROADMAP.md).
++See [ROADMAP.md](ROADMAP.md). No new bots will be added until the interface questions are settled.
+diff --git a/docs/proposals/interface_v2.md b/docs/proposals/interface_v2.md
+new file mode 100644
+index 0000000..dd95f62
+--- /dev/null
++++ b/docs/proposals/interface_v2.md
+@@ -0,0 +1,337 @@
++# Proposal: bot interface version 2
++
++**Status:** draft for review. The official interface, `poker_bot_interface.hpp`, is **unchanged** and stays authoritative until the team and the arena owners accept a revision. The proposed types are sketched in [`poker_bot_interface_v2_draft.hpp`](poker_bot_interface_v2_draft.hpp), which is syntax-checked by the test script but used by nothing.
++
++## Contents
++
++1. [Why revise the interface](#1-why-revise-the-interface)
++2. [Summary of proposed changes](#2-summary-of-proposed-changes)
++3. [Interface revisions](#3-interface-revisions)
++   - [3.1 Action history encoding](#31-action-history-encoding)
++   - [3.2 Opponent identification](#32-opponent-identification)
++   - [3.3 Match identification](#33-match-identification)
++   - [3.4 Completed-hand feedback](#34-completed-hand-feedback)
++   - [3.5 Pot and raise semantics](#35-pot-and-raise-semantics)
++   - [3.6 Card representation](#36-card-representation)
++   - [3.7 Separate persistent state per evaluation match](#37-separate-persistent-state-per-evaluation-match)
++4. [Exposing a bot's action probability distribution](#4-exposing-a-bots-action-probability-distribution)
++5. [Supplying a known opponent strategy](#5-supplying-a-known-opponent-strategy)
++6. [Implementation implications](#6-implementation-implications)
++7. [Compatibility concerns](#7-compatibility-concerns)
++8. [Migration plan](#8-migration-plan)
++9. [Compatibility model](#9-compatibility-model)
++10. [Questions for reviewers](#10-questions-for-reviewers)
++
++## 1. Why revise the interface
++
++Building and testing the six baseline bots ([report](../reports/baseline_bots.md)) exposed four kinds of problem:
++
++- **Ambiguities that change decisions.** It is not specified whether `pot` includes the current street's bets, or what `min_raise_to > max_raise_to` means. Each reading gives different pot odds and different legal raises.
++- **Missing information that biases opponent models.** There is no opponent or match identifier and no end-of-hand feedback. The adaptive bot therefore cannot see the opponent's responses to river bets. These observations are *missing not at random*, so its frequency estimates are biased (§3.4).
++- **Missing measurement hooks.** Exploitability needs the bot's action *probabilities*, not sampled actions (§4). Separating exploitation from adaptation needs a controlled way to tell a bot its opponent's strategy (§5).
++- **A duplicate-evaluation integrity risk.** In duplicate matches (§3.7), a bot that keeps memory between the two passes of a deal learns its opponent's hole cards exactly. The current interface gives no rule against that and no mechanism to prevent it.
++
++## 2. Summary of proposed changes
++
++| # | Topic | Problem in v1 | Proposal | Compatibility |
++|---|---|---|---|---|
++| 3.1 | Action history | Encoding "arena-defined", not documented | Canonical grammar `<street>:<player>:<verb>[:<to>]`, blinds included, current hand only | **Fits inside v1**: v1 already lets the arena define the encoding |
++| 3.2 | Opponent identity | None | `opponent_id`: a stable pseudonym | New optional hook |
++| 3.3 | Match identity | None | `match_id`, `hand_index`, `hands_planned` | New optional hook |
++| 3.4 | Hand feedback | None | `on_hand_end(HandSummary)`: full history, net chips, cards shown at showdown | New optional hook |
++| 3.5 | Pot and raise semantics | `pot` ambiguous; min > max possible | Exact definitions and invariants; arena never sends min > max | Definitions fit inside v1; the min > max change is visible to v1 bots |
++| 3.6 | Cards | "Consistent format chosen by the arena" | `[2-9TJQKA][cdhs]` text plus 0–51 index | **Fits inside v1** |
++| 3.7 | Persistent state | Bots write next to the JSON | Arena-provided `state_dir`, empty, private per bot × match × duplicate pass | Can start inside v1 (fresh copy of the bot folder per match and pass) |
++| 4 | Action probabilities | Not available | Optional `poker_bot_action_distribution()` | Optional; v1 bots report "unavailable" |
++| 5 | Known opponent strategy | Not available | `OpponentStrategyInfo` at match start: a policy table or a policy oracle | Optional; v1 bots ignore it |
++
++Three of the changes (3.1, 3.6, and most of 3.5) need **no signature change**. They are documentation that the arena can adopt now, because v1 already delegates these choices to the arena.
++
++## 3. Interface revisions
++
++### 3.1 Action history encoding
++
++**Proposal.** `action_history` lists every action of the **current hand** in order, blinds included. Each entry has this form:
++
++```
++entry  = street ":" player ":" verb [ ":" to ]
++street = "0" | "1" | "2" | "3"                    ; preflop, flop, turn, river
++player = "0" | "1"                                ; player_id
++verb   = "post_sb" | "post_bb" | "fold" | "check" | "call" | "raise"
++to     = integer                                  ; required for post_sb, post_bb, call, raise
++```
++
++`to` is the acting player's **total contribution on that street after the action**, the same quantity as `raise:N`. A call also carries `to`, so a call that is all-in for less is unambiguous. An opening bet is a `raise`.
++
++Example: `0:0:post_sb:1`, `0:1:post_bb:2`, `0:0:raise:6`, `0:1:call:6`, `1:1:check`, `1:0:raise:8`.
++
++**Justification.** Given the blinds, the starting stacks and the dealer, the public betting state is a deterministic function of this history:
++- each player's chips in the pot are the sum of the increments in `to` on each street;
++- `pot_total` is the sum over both players;
++- stacks are the starting stacks minus chips committed;
++- the current street's bets are the last `to` values on the current street.
++
++The test harness now emits this encoding and **rebuilds pot, bets and stacks from the history alone at every decision**, checking them against the arguments it passes. This held in every hand of every run: 20,000 audit hands with unequal stacks, all scripted matches and the full duplicate round robin. The audit also checks that a corrupted entry is detected.
++
++Bots therefore get one source of truth, can verify the arena's numbers, and can infer opponent actions exactly. The adaptive bot currently has to *guess* those actions from state changes (see the [report](../reports/baseline_bots.md)).
++
++**Why `to` rather than an increment.** `to` matches the existing `raise:N` semantics. It also makes each entry self-checking: `to` must not decrease within a street, and `to - previous_to` must not exceed the stack.
++
++### 3.2 Opponent identification
++
++**Proposal.** Add `opponent_id` to `MatchInfo`: an opaque string that stays the same across all matches against the same opponent submission version. It is a pseudonym such as a salted hash, not a team name.
++
++**Justification.** An opponent model pools observations. With no identifier, data from several opponents is pooled into one estimate. Suppose a share w of the observations comes from an opponent who folds to bets with probability p₁, and the rest from one who folds with probability p₂. The pooled estimate then converges to
++
++  p̂ → w·p₁ + (1−w)·p₂,
++
++which is wrong for both opponents. Its bias against opponent 1 is (1−w)(p₂ − p₁). That bias does not shrink with more data. The decay factor in the adaptive bot only reduces it by forgetting, at the cost of variance.
++
++**Leakage concern.** A stable identity lets a bot load a model trained against that opponent in earlier matches. That may be desired (long-run adaptation) or forbidden (testing within-match adaptation). The arena therefore needs a policy choice per evaluation. One option: a stable pseudonym in "league" evaluations, and a per-match pseudonym (fresh every match) in "cold-start" evaluations. The field's meaning is fixed either way; only its stability differs.
++
++### 3.3 Match identification
++
++**Proposal.** Add `MatchInfo` with these fields:
++- `match_id`: unique per match;
++- `hand_index`: 0, 1, 2, … within the match;
++- `hands_planned`: −1 if not announced;
++- `starting_stack`;
++- the blinds;
++- `variant`: see §4.4.
++
++Delivery is through an optional `on_match_start` hook and alongside each v2 decision.
++
++**Justification.**
++- A match boundary is where opponent models and match-level budgets reset. Today the adaptive bot can only assume that `hand_id` changes between hands.
++- `hands_planned` lets a bot plan its exploration over the match. An explore-then-exploit rule, for example, needs the horizon.
++- `starting_stack` is needed to rebuild stacks from the history (§3.1). It is not in v1.
++
++**Integrity rule.** Nothing in `MatchInfo` or `DecisionState` may identify a duplicate pass or the deal number. `hand_id` must not repeat between the two passes in a way that lets a bot link them (see §3.7).
++
++### 3.4 Completed-hand feedback
++
++**Proposal.** An optional hook `on_hand_end(HandSummary)`, called after every hand. The summary contains:
++- the complete history;
++- the full board as dealt, including any all-in run-out;
++- whether there was a showdown;
++- the hole cards *shown at showdown* (never folded hands);
++- `net[0]`, `net[1]` (summing to 0);
++- `pot_total`;
++- the chips returned unmatched to each player.
++
++**Showdown rule.** Both players' hole cards are revealed when a hand reaches showdown, whoever wins. Folded hands are never revealed. This is the usual computer-poker convention, and it keeps the information symmetric. Mucking rules would add complexity with no benefit to bots.
++
++**Justification.**
++- **It removes the selection bias in observed frequencies.** Without the hook, a hand that ends on our river bet produces no further call, so the opponent's river response is never seen. The adaptive bot drops river responses for that reason. In general, if an event is observed with a probability that depends on its value, the empirical frequency is biased. Here the opponent's *raise* to our river bet is visible (we get another decision) but a *call* or *fold* is not. So a river raise rate computed from what we can see is P(raise | observed) = 1, not the true rate. The hook makes every response observed, so the frequencies are unbiased.
++- **It enables range estimation.** Revealed cards give labelled pairs (action sequence, hand), so a bot can estimate P(action | hand class) for an opponent. This is the information a "bets big with strong hands" model needs. v1 has no way to learn it.
++- **It enables outcome-based training and checks.** `net` lets a bot track its own results. It also lets an independent tool verify the arena's settlement (the harness checks net[0] + net[1] = 0 and payouts = pot on every hand).
++
++### 3.5 Pot and raise semantics
++
++**Proposal.** These definitions are part of the interface, and the arena guarantees the invariants.
++
++| Quantity | Definition |
++|---|---|
++| `pot_total` | Every chip both players have put in this hand, blinds and the current street included |
++| `my_stack` | Chips behind: `starting_stack − (my chips in pot_total)` |
++| `my_bet`, `opponent_bet` | Contribution on the **current street** only |
++| `to_call` | `min(max(0, opponent_bet − my_bet), my_stack)` |
++| `raise:N` | Make my street contribution exactly N. Also used for opening bets |
++| `max_raise_to` | `my_bet + my_stack` (no-limit) |
++| `min_raise_to` | `opponent_bet + max(last full raise increment on this street, big_blind)`, but **capped at `max_raise_to`**. The arena never sends min > max: a short stack's only raise is all-in at `min_raise_to = max_raise_to` |
++| Full vs incomplete raise | A raise whose increment is at least the last full raise increment is *full*. An all-in for less is *incomplete*: it does not change the minimum increment, and it does **not** reopen raising for a player who already acted on this street with no full raise since |
++| `can_check` | True if and only if `to_call == 0` |
++| `can_call` | True if and only if `to_call > 0` |
++| `can_fold` | True if and only if `to_call > 0` (folding when checking is free is not offered) |
++| Uncalled chips | Chips above the opponent's total contribution are returned before the pot is awarded |
++| Split pot | Each player gets back their matched contribution; with integer chips and equal contributions there is no odd chip heads-up |
++
++The arena guarantees these invariants at every decision:
++- `pot_total = (starting_stack − my_stack) + (starting_stack − opponent_stack)`;
++- `0 ≤ to_call ≤ my_stack`;
++- `min_raise_to ≤ max_raise_to` whenever `can_raise`;
++- after the hand, `net[0] + net[1] = 0`.
++
++**Justification.** Pot odds, the break-even equity for a call, are to_call / (pot_total + to_call). If `pot` excludes the current bets, a bot that assumes otherwise misjudges the price. For example, a pot-sized bet of 10 into 10 has true pot odds 10/30 = 0.33. Read wrongly as 10/20, the bot thinks it needs 0.50. That is a 17-point error in the calling threshold. The baseline bots carry a configuration flag for exactly this reason. The harness's settlement function and its unit cases (the audit mode) implement the table above.
++
++**Compatibility.** For v1 bots, the arena should pass `pot = pot_total`, which the baseline bots assume by default. Ending min > max changes what v1 bots see in short-stack spots. The baseline bots handle both readings (`raise_range` collapses min > max to all-in), but other v1 bots may not.
++
++### 3.6 Card representation
++
++**Proposal.** Each card is two characters: rank from `23456789TJQKA`, then suit from `cdhs`, case-sensitive as written ("As", "Td", "2c"). The v2 `Card` also carries `index = 4·rank + suit` (0–51; rank 0 is the deuce; suits ordered c, d, h, s). The board is listed in deal order. The order of hole cards carries no meaning.
++
++**Justification.** A single fixed format removes a whole class of silent failures. Today a bot that cannot parse a card can only play blind; the baseline bots then check or fold. The index form gives bots and tools a shared integer encoding for lookup tables (for example, the 169-class preflop table) without each team writing a parser. Ten ("T" vs "10") is the most common mismatch, so the proposal pins it to "T".
++
++### 3.7 Separate persistent state per evaluation match
++
++**Proposal.**
++- The arena gives each bot a writable `state_dir` that is **empty at the start of every evaluation match**. It is private to that bot, that match and that duplicate pass, and is deleted or archived afterwards.
++- The JSON stays read-only. The arena can mount it read-only and checksum it.
++- Training runs get a separate directory.
++- **Each duplicate pass runs in a fresh process**, so no in-memory state survives between passes.
++
++**Justification: integrity.** In a duplicate match, deal *i* is played twice, and in pass 2 bot A holds exactly the hole cards that bot B held in pass 1. If A can remember pass 1, by writing a file or keeping process memory, then in pass 2 it knows B's hand: its own pass-1 cards for that deal. That would be complete information about the opponent's private cards. With separate state per pass, fresh processes and no deal identifiers (§3.3), the two passes are statistically independent apart from the shared cards, which is what the paired analysis assumes.
++
++**Justification: statistical.** A per-match `state_dir` makes each match an independent replication. Without it:
++- the order in which matches are played changes the results;
++- adaptation carried over from earlier matches is credited to the current one;
++- confidence intervals computed per match are invalid, because the matches are correlated.
++
++**v1 transition.** Inside v1, the arena can copy each bot's folder (`.cpp` build, JSON) to a fresh directory per match and per pass. `training_history.csv` and `evaluation_history.csv` then become per-match automatically, and the test harness already does this for duplicate passes. It cannot stop a bot from writing elsewhere; v2's `state_dir` plus sandboxing can.
++
++## 4. Exposing a bot's action probability distribution
++
++### 4.1 Why sampled actions are not enough
++
++For two-player zero-sum poker, write u(σ, τ) for the expected chips per hand to strategy σ against τ, averaged over both seats. The **exploitability** of a fixed strategy σ is
++
++  ε(σ) = max over τ of u(τ, σ) − v,
++
++where v is the game value. With seat averaging, v = 0. The maximising τ is a **best response** BR(σ). In an extensive-form game it is computed by backward induction over the responder's information sets I:
++
++  value(I, a) = Σ over histories h in I of  π_σ(h) · π_c(h) · value(h·a),
++
++and BR(σ) picks the best a at each I. Here π_c(h) is the chance probability of the cards in h, and **π_σ(h) is the product of σ's probabilities for its own actions along h**. So the calculation needs σ(I′)(a) **exactly, at every information set I′ of σ** that can be reached. A single sampled action per visit does not provide it:
++- Estimating each σ(I′)(a) to within ±δ needs on the order of 1/δ² samples per information set.
++- In Leduc hold'em (936 information sets in total) that is already hundreds of thousands of queries for δ = 0.01.
++- Errors compound multiplicatively along π_σ(h).
++
++Exact probabilities make exploitability exact and cheap in tractable variants: Kuhn poker has 12 information sets, Leduc 936. That is how CFR implementations are checked, and our CFR bot will need the same check.
++
++### 4.2 Mechanism
++
++The bot may optionally define:
++
++```cpp
++bool poker_bot_action_distribution(const MatchInfo&, const DecisionState&,
++                                   std::vector<ActionProbability>& out);
++```
++
++It returns false if unsupported. `out` lists canonical action strings with probabilities. The rules are:
++
++1. **Valid distribution.** Every action is legal in `state`. Probabilities are ≥ 0 and sum to 1 within 1e-9. Raise sizes are listed explicitly; no-limit play has finitely many possible amounts per decision, and a bot normally uses a handful. The arena rejects invalid distributions rather than renormalising them.
++2. **Purity.** The result depends only on the bot's frozen parameters and `state`. The call does not read or write `state_dir`, does not advance any random number generator, and has no side effects. That makes it safe to query at hypothetical states, which is how the best-response computation uses it.
++3. **Consistency with play.** In an exploitability run, the arena does not call `make_move`. It samples the action itself from the returned distribution, so consistency holds by construction. In normal play, consistency can be audited. Repeatedly query `make_move` at the same state in fresh processes with varied seeds, and compare the action counts with the distribution using a chi-square goodness-of-fit test: Σ (observed − expected)² / expected over the actions, with (number of actions − 1) degrees of freedom.
++4. **Frozen state for adaptive bots.** An adaptive bot's strategy changes as it observes. Exploitability is defined for a fixed strategy, so it is measured on a **snapshot**: the arena calls `on_match_start` with a given `state_dir` contents (for example after N hands), then only queries distributions. The result is the exploitability of that snapshot, not of the learning process.
++
++### 4.3 What this means for the existing baseline bots
++
++| Bot | Exact distribution available? |
++|---|---|
++| random | Yes: uniform over legal categories, raise amounts uniform over the integers in range (very large support with deep stacks; a pot-fraction mode would keep it small) |
++| passive | Yes: a pure strategy |
++| tight_passive, loose_aggressive | Yes. Postflop strength is an exact enumeration and preflop strength a table, so the only randomness is the explicit `raise_probability` / bluff frequencies |
++| equity_based, adaptive | Not exactly as written. The Monte Carlo equity estimate is itself random, so the induced action probabilities are not available in closed form. Fix: derive the Monte Carlo seed from the information set alone (cards + public history), so the estimate is a fixed number per information set, and report the explicit bluff probabilities on top. Exact enumeration in small variants removes the issue |
++
++A related finding: all the baseline bots seed their random numbers from the public state, **including `hand_id`**. `hand_id` is not part of the information set, so the same information set can get different actions in different hands. In game-theoretic terms, each bot plays a different pure strategy in each hand, and its behaviour strategy is the average over seeds. Under §4.2 the arena samples instead, which makes this question go away.
++
++### 4.4 Game variants
++
++Exact exploitability is tractable only in small games. The proposal therefore adds `variant` ("kuhn", "leduc", "hunl", …) to `MatchInfo`, with the same history grammar and card format (Kuhn and Leduc use subsets of the deck). A bot declares which variants it supports and must refuse the others. v1 is implicitly "hunl" only.
++
++### 4.5 Backward compatibility
++
++The hook is optional and has a weak default that returns false. v1 bots are reported as "exploitability: not available", never estimated silently from samples.
++
++## 5. Supplying a known opponent strategy
++
++### 5.1 Why
++
++A bot's result against an opponent mixes two abilities:
++- **exploitation:** how well it uses knowledge of the opponent;
++- **adaptation:** how well it acquires that knowledge from play.
++
++To separate them, run the same matches under controlled knowledge conditions and compare. Let σ_o be the opponent's strategy and σ* an equilibrium strategy. Each quantity is in chips per hand, seat-averaged, on the *same duplicate deals*.
++
++| Quantity | Meaning |
++|---|---|
++| V_BR = u(BR(σ_o), σ_o) | The most anyone can win (needs §4 for σ_o) |
++| V_eq = u(σ*, σ_o) | What an unexploitative equilibrium wins (≥ 0) |
++| V_told | Our bot, given σ_o at match start |
++| V_cold | Our bot, given nothing (today's setting) |
++| V_wrong | Our bot, told a wrong strategy σ′ ≠ σ_o, presented as if exact |
++
++From these come four derived measures:
++- **Exploitation efficiency:** E = (V_told − V_eq) / (V_BR − V_eq), between 0 and 1 for sensible bots. It measures how much of the available edge the bot captures when it knows everything.
++- **Adaptation efficiency:** A = (V_cold − V_eq) / (V_told − V_eq). It measures how much of that it recovers by learning alone.
++- **Learning curves:** the same ratios computed over hands 1…k show how fast the bot learns.
++- **Robustness:** V_cold − V_wrong. It measures how much the bot loses by trusting a wrong model.
++
++Because all conditions use the same duplicate deals, differences such as V_told − V_cold are estimated as **paired** differences. The card luck cancels, as in §6 of the [report](../reports/baseline_bots.md#duplicate-matches), and confidence intervals use the per-deal paired differences.
++
++### 5.2 Mechanism
++
++The strategy is delivered with `on_match_start` (draft header: `OpponentStrategyInfo`, `OpponentPolicyOracle`):
++
++- **`policy_table_v1`**, for tractable variants: a file listing, for every opponent information set, the action distribution. One JSON object per line:
++
++  ```json
++  {"variant": "leduc", "hole": ["Kh"], "board": [], "history": ["0:0:post_sb:1", "0:1:post_bb:1"], "policy": {"check": 0.6, "raise:2": 0.4}}
++  ```
++
++- **`policy_oracle_v1`**, for HUNL, where tables are infeasible: a callback. Given a *hypothetical* opponent hand, the board and the history, the arena evaluates the opponent's §4 distribution and returns it. This requires the opponent to implement §4, and calls are counted against a time budget.
++
++- **Registry references** (optional): for the baseline bots, `"baseline:tight_passive@<sha256 of .cpp and .json>"` names a fully specified strategy, so a bot can load it without an oracle.
++
++### 5.3 How a bot uses it, and why that is legitimate
++
++The strategy reveals how the opponent *would* act with each hand, never which hand it holds. The bot updates a posterior over the opponent's hidden cards h with Bayes' rule:
++
++  P(h | history) ∝ P(h | board, my cards) · Π over the opponent's actions t of σ_o(I_t(h))(a_t),
++
++where I_t(h) is the opponent's information set at its t-th action if it held h. The bot then best-responds to that posterior. The arena's oracle never sees or reveals the opponent's real cards, and the posterior uses only public actions. The same calculation with an *estimated* σ_o is what an adaptive bot does; knowing σ_o just removes the estimation error.
++
++### 5.4 Integrity rules
++
++- **Distributions only.** The strategy must be the action distribution, never the opponent's random seed or internal state; otherwise the bot could predict sampled actions exactly.
++- **Purity.** The oracle must be pure (§4.2 rule 2), so querying it cannot change the opponent's behaviour.
++- **Blinding.** The misspecified condition is presented exactly like the exact one, so the bot cannot detect the test.
++- **Same seeds.** Conditions are run with identical duplicate deals and identical opponent sampling seeds, so the comparisons are paired.
++
++## 6. Implementation implications
++
++**Arena:**
++- Generate the §3.1 history. The harness's `record()` and `rebuild()` functions are a working prototype, including the consistency check.
++- Enforce the §3.5 invariants. The harness's `settle()` and its audit cases are a reference.
++- Provide a fresh `state_dir` and a fresh process per match and per duplicate pass.
++- Provide weak default symbols for the optional hooks and call them when present.
++- Validate §4 distributions, and sample from them in exploitability runs.
++- Run the §5 knowledge conditions on paired duplicate deals and report paired confidence intervals.
++
++**Bots:**
++- v1 bots need no change.
++- To adopt v2, a bot adds `poker_bot_api_version()` returning 2 and implements the hooks it wants.
++- A thin adapter lets one codebase serve both versions: map `DecisionState` to the v1 arguments, with v1 `pot` = `pot_total` and v1 `action_history` = the canonical strings.
++
++For the baseline bots specifically:
++- `adaptive` would parse the history (exact opponent actions instead of inference), use `on_hand_end` to record river responses and revealed cards, and key its model by `opponent_id` and `match_id`.
++- `equity_based` and `adaptive` need information-set-derived Monte Carlo seeds to expose exact distributions (§4.3).
++
++**Tests:** the duplicate, audit and statistics code added to `tests/baseline_bots/harness.cpp` carries over directly to an arena-side conformance suite.
++
++## 7. Compatibility concerns
++
++1. **ABI.** v1 already passes `std::string` and `std::vector` across the bot boundary, which is only safe when the arena compiles the bot from source with the same compiler and standard library. The v2 draft keeps STL types for readability. If the arena ever loads prebuilt binaries, a C-compatible struct version would be needed.
++2. **Weak symbols.** Optional hooks rely on weak symbols, which GCC and Clang support on Linux and macOS. MSVC does not; there the arena would need `/alternatename` or a registration table. Alternatively, the bot could export one `poker_bot_get_v2_table()` function returning a struct of function pointers, with null meaning absent. That is more portable but less tidy.
++3. **Behaviour visible to v1 bots.** Two changes are visible to v1 bots: `pot` pinned to `pot_total`, and never sending min > max. Both match what the baseline bots assume, but other teams' v1 bots should be told.
++4. **Information leakage.** A stable `opponent_id` lets a bot carry models across matches, and a deal or pass identifier would break duplicate integrity (§3.7). The arena must choose identifier stability per evaluation and never expose deal numbers.
++5. **Time budgets.** The new callbacks (`on_hand_end`, policy queries, oracle calls) need explicit time limits. The policy oracle is the most expensive: a best-responding bot may query it for every possible opponent hand.
++6. **Evaluation semantics.** Exploitability of an adaptive bot is only defined for a frozen snapshot (§4.2 rule 4). Reports must say which snapshot was measured.
++
++## 8. Migration plan
++
++1. **Phase 0, no signature change.** Document the §3.1 history grammar, the §3.5 definitions, the §3.6 card format, and a fresh bot folder per match and per duplicate pass (§3.7). v1 bots benefit immediately.
++2. **Phase 1, optional hooks.** Add `on_match_start` / `on_match_end`, `on_hand_end` and `make_move_v2`, with weak defaults.
++3. **Phase 2, measurement.** Add `poker_bot_action_distribution` and `OpponentStrategyInfo` for Kuhn and Leduc first, then HUNL through the oracle.
++
++## 9. Compatibility model
++
++Every v2 entry point is optional, and v1's `make_move` stays required and unchanged. An arena that implements v2 runs v1 bots exactly as before, with the Phase 0 documentation pinning down the previously ambiguous inputs. A v2 bot run by a v1 arena simply never receives the extra hooks.
++
++## 10. Questions for reviewers
++
++1. Should both hands always be shown at showdown (proposed), or should standard mucking rules apply?
++2. Should `opponent_id` be stable across matches ("league") or fresh per match ("cold start")? Possibly both, per evaluation.
++3. Should exploitability runs be limited to Kuhn and Leduc at first?
++4. Weak symbols or a function-pointer table for the optional hooks?
++5. What time budgets apply to `on_hand_end`, distribution queries and oracle calls?
+diff --git a/docs/proposals/poker_bot_interface_v2_draft.hpp b/docs/proposals/poker_bot_interface_v2_draft.hpp
+new file mode 100644
+index 0000000..4e8385c
+--- /dev/null
++++ b/docs/proposals/poker_bot_interface_v2_draft.hpp
+@@ -0,0 +1,140 @@
++// DRAFT for review: proposed version 2 of the bot interface.
++// NOT the official interface. poker_bot_interface.hpp is unchanged and
++// remains authoritative. The rationale for each part is in
++// docs/proposals/interface_v2.md (section numbers below refer to it).
++//
++// Compatibility model (section 9): every v2 entry point is optional.
++//   * A v1 bot defines only make_move(...) and keeps working unchanged.
++//   * A v2 bot also defines poker_bot_api_version() returning 2, plus any of
++//     the optional hooks. The arena links a weak default for each hook, so a
++//     bot that omits a hook still links, and the arena can tell it is absent.
++#pragma once
++
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace poker_v2 {
++
++// ---------------------------------------------------------------- 3.6 cards
++// Card text: rank in "23456789TJQKA" then suit in "cdhs", exactly two
++// characters, e.g. "As", "Td", "2c". Card index: 4 * rank + suit, 0..51,
++// with rank 0 = deuce and suit order c, d, h, s. Both forms are supplied.
++struct Card {
++    std::string text;  // "As"
++    int index;         // 51
++};
++
++// ------------------------------------------------------- 3.1 action history
++// One record per action in the current hand, in order, blinds included.
++// Canonical string form (also usable as the v1 action_history entries):
++//   <street>:<player_id>:<verb>[:<to>]
++//   verb = post_sb | post_bb | fold | check | call | raise
++//   <to> = the player's total contribution on this street after the action,
++//          present for post_sb, post_bb, call and raise.
++// Example: "0:0:post_sb:1" "0:1:post_bb:2" "0:0:raise:6" "0:1:call:6" "1:1:check"
++enum class Verb { PostSmallBlind, PostBigBlind, Fold, Check, Call, Raise };
++struct ActionRecord {
++    int street;        // 0 preflop .. 3 river
++    int player_id;     // 0 or 1
++    Verb verb;
++    int to;            // street contribution after the action; 0 for fold/check
++    bool all_in;       // the player has no chips behind after this action
++    std::string text;  // canonical string form
++};
++
++// ------------------------------------------------ 3.2 / 3.3 / 3.7 identities
++struct MatchInfo {
++    std::string match_id;          // unique per match
++    std::string opponent_id;       // stable pseudonym for this opponent; see 3.2
++    std::string variant;           // "hunl", "leduc", "kuhn"; see 4.4
++    int hands_planned;             // -1 if not announced
++    int starting_stack;            // chips at the start of every hand (reset per hand)
++    int small_blind, big_blind;
++    bool training;
++    std::string model_json_path;   // read-only
++    std::string state_dir;         // writable, empty at match start, private to
++                                   // this bot, this match and this duplicate pass
++};
++
++// ------------------------------------------------------ 3.5 decision state
++// All chip amounts are integers. Definitions (section 3.5):
++//   pot_total      = every chip both players have put in this hand, current
++//                    street included (blinds included).
++//   my_stack       = chips behind: starting_stack - my chips in pot_total.
++//   my_bet         = my contribution on the current street.
++//   to_call        = max(0, opponent_bet - my_bet), capped at my_stack.
++//   raise:N        = make my street contribution N (also used to open-bet).
++//   min_raise_to   = opponent_bet + max(last full raise increment, big blind),
++//                    or my all-in amount if that is smaller; never above
++//                    max_raise_to (no more min > max ambiguity).
++//   max_raise_to   = my_bet + my_stack (no-limit).
++//   can_fold       = false when checking is free.
++//   can_raise      = false after an all-in for less than a full raise if I
++//                    have already acted on this street and nobody has made
++//                    a full raise since.
++struct DecisionState {
++    int hand_id;                   // unique within the match
++    int hand_index;                // 0, 1, 2, ... within the match
++    int player_id, dealer_id, street;
++    std::vector<Card> hole_cards, board;
++    int pot_total, my_stack, opponent_stack, my_bet, opponent_bet, to_call;
++    int min_raise_to, max_raise_to;
++    bool can_check, can_call, can_raise, can_fold;
++    std::vector<ActionRecord> history;  // this hand only
++};
++
++// -------------------------------------------------------- 3.4 hand feedback
++struct HandSummary {
++    int hand_id;
++    std::vector<ActionRecord> history;         // complete
++    std::vector<Card> board;                   // as dealt; cards after an all-in run-out included
++    bool showdown;
++    std::vector<Card> revealed_hole_cards[2];  // empty unless shown at showdown
++    int net[2];                                // chips won or lost by each player; net[0] + net[1] == 0
++    int pot_total;
++    int uncalled_returned[2];                  // chips returned unmatched
++};
++
++// ------------------------------------------------- 4 action probabilities
++// A finite distribution over legal actions, in canonical action strings
++// ("fold", "check", "call", "raise:N"). Probabilities are >= 0 and sum to 1.
++struct ActionProbability {
++    std::string action;
++    double probability;
++};
++
++// ------------------------------------------------ 5 known opponent strategy
++// How the arena tells a bot the opponent's strategy for an evaluation run.
++enum class OpponentKnowledge { None, Exact, Misspecified };
++struct OpponentStrategyInfo {
++    OpponentKnowledge knowledge;    // the bot is told None or Exact; Misspecified is
++                                    // reported to the bot as Exact (blind test)
++    std::string format;             // "policy_table_v1" or "policy_oracle_v1"
++    std::string policy_table_path;  // for policy_table_v1 (tractable variants)
++};
++// policy_oracle_v1: the arena answers "what is the opponent's action
++// distribution at this information set?" for a hypothetical opponent hand.
++// It never reveals the opponent's actual cards.
++using OpponentPolicyOracle = bool (*)(const std::vector<Card>& hypothetical_opponent_hole,
++                                      const std::vector<Card>& board,
++                                      const std::vector<ActionRecord>& history,
++                                      std::vector<ActionProbability>& out);
++
++}  // namespace poker_v2
++
++// ------------------------------------------------------------ entry points
++// v1, unchanged and still required:
++//   std::string make_move(bool training, const std::string& model_json, ...);
++// v2, all optional (weak defaults supplied by the arena):
++int poker_bot_api_version();  // default 1
++void poker_bot_on_match_start(const poker_v2::MatchInfo& match,
++                              const poker_v2::OpponentStrategyInfo& opponent_strategy,
++                              poker_v2::OpponentPolicyOracle oracle);  // oracle may be null
++std::string poker_bot_make_move_v2(const poker_v2::MatchInfo& match, const poker_v2::DecisionState& state);
++void poker_bot_on_hand_end(const poker_v2::MatchInfo& match, const poker_v2::HandSummary& summary);
++void poker_bot_on_match_end(const poker_v2::MatchInfo& match);
++// Section 4: the bot's behaviour strategy at this decision point. Must be a
++// pure function of (frozen parameters, state); returns false if unsupported.
++bool poker_bot_action_distribution(const poker_v2::MatchInfo& match, const poker_v2::DecisionState& state,
++                                   std::vector<poker_v2::ActionProbability>& out);
+diff --git a/docs/reports/baseline_bots.md b/docs/reports/baseline_bots.md
+index 8144ab1..c63aa77 100644
+--- a/docs/reports/baseline_bots.md
++++ b/docs/reports/baseline_bots.md
+@@ -10,6 +10,8 @@ Six heads-up no-limit Texas Hold'em bots for the existing poker arena, written a
+ - [Shared design](#shared-design)
+ - [The six bots](#the-six-bots)
+ - [Validation](#validation)
++- [Self-play investigation](#self-play-investigation)
++- [Duplicate matches](#duplicate-matches)
+ - [Interface limitations](#interface-limitations)
+ - [How to rebuild and retest](#how-to-rebuild-and-retest)
+ 
+@@ -217,6 +219,11 @@ Everything below comes from `bash tests/baseline_bots/run_all.sh`, run on 2026-1
+ | Adaptive: inferred actions match scripted opponents | Pass |
+ | Adaptive: a new process resumes from the CSV | Pass (fold estimate 0.829 at end of run 1, 0.857 at start of run 2) |
+ | Adaptive: self-play seats kept apart | Pass |
++| Hand driver: settlement unit cases (folds, all-in for less, split pots, returned chips) | 7/7 correct |
++| Hand driver: 20,000 hands with unequal random stacks: chip conservation, ledger = committed, net sums to 0 | 0 invariant failures |
++| Public state rebuilt from `action_history` at every decision, in every hand of every run | 0 mismatches; a corrupted history is detected |
++| Duplicate: a bot against itself scores exactly 0 (deals and seats replay identically) | Pass (passive, adaptive) |
++| Duplicate between two different bots linked into one binary | 0 illegal actions, 0 invariant failures |
+ 
+ **Fuzz states** are randomly generated legal decision points:
+ - blinds 1/2, 5/10 or 50/100;
+@@ -273,16 +280,165 @@ The scripted opponents are:
+ - **random:** uniform legal action;
+ - **self:** the bot plays itself; the table shows seat 0's result.
+ 
+-These are not strength rankings. The opponents never adapt, and 2,000 hands of no-limit hold'em has a standard error of tens of bb/100 or more. The self-play numbers should be 0 in expectation, which shows the noise level. They are here to show that each bot behaves as designed. For example:
++These are not strength rankings: the opponents never adapt, and the intervals are wide. The self-play column is analysed in the [next section](#self-play-investigation): none of those numbers differs significantly from 0. The table is here to show that each bot behaves as designed. For example:
+ - `tight_passive` loses to the station;
+ - `adaptive` beats the folder by more than `equity_based` does, because it learns to bluff it;
+ - the adaptive bot's rate of betting low-equity hands (equity ≤ 0.30) in hands 301–600 was 0.62 against the folder and 0.00 against the station.
+ 
+ **Known artifacts in the edge-case output.** All 40 repetitions of the edge cases run in one process, so the adaptive bot learns from the earlier repetitions. For example, it sees each new `hand_id` after its raise as "opponent folded". That is why it sometimes bluff-raises the river overbet and only calls in the min-raise cases. This is the model working as designed on an artificial sequence, not a legality problem.
+ 
++## Self-play investigation
++
++The first version of this report listed self-play win rates of +42 to +84 bb/100 and called them noise without evidence. This section tests that properly. In self-play the same bot sits in both seats and each seat is dealer in exactly half the hands, so the true value of seat 0's result is exactly 0. A non-zero result therefore means one of three things: chance, an accounting bug, or an asymmetry in the hand driver.
++
++### 1. Accounting and seating
++
++The hand driver in `tests/baseline_bots/harness.cpp` was rebuilt so that every hand is audited:
++- **Settlement** is a separate pure function, `settle()`. Uncalled or unmatched chips go back to their owner, the winner takes twice the matched amount, and a split returns each player's matched chips. Seven hand-worked cases pass: folds, all-in for less (win and lose), split pots, a split after an all-in for less, and a small-blind fold.
++- **Every hand checks** that:
++  - a ledger of every chip posted equals each player's committed chips, and never exceeds their starting stack;
++  - a call leaves the caller matched or all-in, and `raise:N` sets the street bet to exactly N;
++  - each street ends with matched bets unless someone folded or is all-in;
++  - payouts add up to the pot, net results sum to 0, and final stacks are non-negative.
++- **Every decision checks** that the pot, bets and stacks given to the bot can be rebuilt from `action_history` alone (see the [interface proposal](../proposals/interface_v2.md#31-action-history-encoding)).
++- **The audit mode** plays 20,000 hands between scripted players with *unequal* random stacks (1–600 chips each). That exercises all-ins for less, returned chips and blind all-ins, which equal 100-big-blind stacks rarely produce. Result: 0 invariant failures; chips were returned in 13,214 of the hands and 9,610 reached showdown.
++- **Seat alternation:** seat 0 is dealer in exactly half the hands of every match. For example, 1,000 of 2,000 and 25,000 of 50,000.
++- **Reproduction:** the rebuilt driver uses the same deal sequence as before and reproduces the original totals to the chip: +2,148, +82, +71, +1,693, +1,676 and +3,380 chips. The earlier numbers were computed correctly. The only question is whether they are significant.
++
++### 2. Confidence intervals for the original runs
++
++Each run is 2,000 hands. The interval is mean ± 1.96·SE, with SE = sd/√n of the per-hand results. The batch SE uses 20 batches of 100 consecutive hands, which allows for hands not being independent, as with a learning bot. It agrees with the plain SE.
++
++| Bot | bb/100 | 95% interval | SE | Batch SE | sd per hand | z |
++|---|---|---|---|---|---|---|
++| random | +53.7 | [−182.4, +289.8] | 120.4 | 101.9 | 53.9 bb | +0.45 |
++| passive | +2.1 | [−2.2, +6.3] | 2.2 | 2.2 | 1.0 bb | +0.94 |
++| tight_passive | +1.8 | [−1.3, +4.8] | 1.6 | 1.4 | 0.7 bb | +1.14 |
++| loose_aggressive | +42.3 | [−162.6, +247.2] | 104.5 | 84.0 | 46.8 bb | +0.40 |
++| equity_based | +41.9 | [−47.9, +131.7] | 45.8 | 38.0 | 20.5 bb | +0.91 |
++| adaptive | +84.5 | [−56.1, +225.1] | 71.7 | 64.0 | 32.1 bb | +1.18 |
++
++Every interval contains 0. Jointly, Σz² = 4.77 on 6 degrees of freedom, p = 0.57: no evidence of any bias.
++
++The intervals are wide because the per-hand standard deviation is large. Loose-aggressive moves 47 big blinds per hand at 1 standard deviation, since it gets all-in often with 100-big-blind stacks. To pin a win rate down to ±10 bb/100 at 95% at that standard deviation needs (1.96 × 47 / 0.1)² ≈ 850,000 hands. That is why duplicate matching matters (next section).
++
++**Position effects are real, but they cancel.** Splitting each run by seat 0's role shows strong position effects. For example, tight-passive's seat 0 averages −30.6 bb/100 as dealer (z = −15.3) and +34.2 as big blind (z = +18.2): as the small blind it folds about 81% of its hands, forfeiting its blind. In self-play the opponent always holds the other role, so if the dealer seat is worth D, seat 0 earns D in its dealer hands and −D in its big-blind hands. With exactly equal counts, the average is exactly ½D − ½D = 0. The position effect inflates the variance but cannot bias the result, which is why exact alternation was checked.
++
++### 3. Does the standard error describe the real spread?
++
++Each bot played 20 independent 2,000-hand self-play matches (different deal seeds, a new process and fresh CSV state each time). If the per-match SE is right:
++- the standard deviation of the 20 results should be close to it;
++- about 19 of 20 matches should have |z| ≤ 1.96;
++- Σz² should follow a chi-square distribution on 20 degrees of freedom (95th percentile 31.4).
++
++| Bot | Mean of 20 matches | Spread across matches | Typical per-match SE | \|z\| ≤ 1.96 | Σz² (p) |
++|---|---|---|---|---|---|
++| random | +6.5 ± 31.8 | 142.2 | 118.7 | 16/20 | 27.2 (0.13) |
++| passive | +0.1 ± 0.6 | 2.6 | 2.2 | 19/20 | 26.0 (0.17) |
++| tight_passive | +0.4 ± 0.5 | 2.3 | 2.3 | 20/20 | 12.4 (0.90) |
++| loose_aggressive | −0.8 ± 27.5 | 122.9 | 106.8 | 19/20 | 25.1 (0.20) |
++| equity_based | +2.1 ± 9.3 | 41.6 | 44.8 | 18/20 | 16.2 (0.70) |
++| adaptive | −9.1 ± 15.4 | 68.8 | 72.3 | 20/20 | 17.3 (0.63) |
++
++The observed spread matches the SE to within about 20%. With 20 matches the spread itself is only known to about ±16%, so that is consistent. No chi-square test rejects at 5%. The random bot is the least well behaved, with a spread 1.2 times its SE and 16 of 20 within ±1.96. That is consistent with its very heavy-tailed results: frequent 100-big-blind all-ins with random hands make the normal approximation weakest. The averages of the 20 matches are all within 1 SE of 0.
++
++### 4. Long self-play matches (50,000 hands)
++
++| Bot | 95% interval, bb/100 | SE | z |
++|---|---|---|---|
++| random | [−46.2, +46.4] | 23.6 | +0.00 |
++| passive | [−1.2, +0.5] | 0.4 | −0.76 |
++| tight_passive | [−1.3, +0.4] | 0.4 | −1.12 |
++| loose_aggressive | [−57.1, +26.4] | 21.3 | −0.72 |
++| equity_based | [−15.7, +19.2] | 8.9 | +0.20 |
++| adaptive | [−35.4, +20.9] | 14.4 | −0.51 |
++
++### Conclusion
++
++The +42 to +84 bb/100 self-play numbers are sampling noise. That is now an evidence-based statement:
++- chip accounting, settlement, seat alternation and history consistency were all checked hand by hand with no failures;
++- every original result lies well inside its 95% interval;
++- the standard errors match the spread of 20 independent replications;
++- 50,000-hand runs are all within 1.12 SE of 0.
++
++Reproduce with:
++
++```bash
++bash tests/baseline_bots/selfplay_study.sh 20 2000 50000
++```
++
++```bash
++HARNESS_VERBOSE=1 build/test_<bot> match MODEL self 2000 5 0
++```
++
++The second command gives the per-role breakdown.
++
++## Duplicate matches
++
++### Method
++
++`harness duplicate` plays every deal twice. In pass 1 bot A is player 0 and B is player 1. In pass 2 they swap, while the cards for each seat and the dealer seat stay the same. A therefore holds in pass 2 exactly the cards and the position B held in pass 1.
++
++Deal *i* is generated from (seed, i) alone, so it never depends on what the players did. Each bot plays each pass from its own fresh copy of its JSON, so no CSV state crosses passes.
++
++Two different bots can share one binary because every helper is in an anonymous namespace: each bot is compiled with `-Dmake_move=make_move_a` or `-Dmake_move=make_move_b` (`tests/baseline_bots/duplicate.sh`).
++
++### Statistics: paired observations
++
++For deal i, let x_i and y_i be A's chips in passes 1 and 2. The paired observation is d_i = (x_i + y_i)/2, and
++
++  Var(d) = (Var x + Var y + 2 Cov(x, y)) / 4.
++
++Card luck that favours a seat by L chips adds about +L to x_i and −L to y_i, so it cancels in d_i and makes Cov(x, y) negative. The deals are independent, so the paired standard error is SE = sd(d)/√deals. The harness also reports:
++- the SE you would get by wrongly treating the 2·deals hands as independent;
++- the correlation between passes;
++- the variance-reduction ratio (unpaired SE)² / (paired SE)², which is the factor by which duplicate multiplies the effective sample size.
++
++For the adaptive bot, consecutive deals are not independent, because its model learns. The batch-means SE covers that, and it agreed with the plain SE in every pair.
++
++**A bot against itself scores exactly 0** in duplicate: pass 2 replays pass 1 with the seat labels swapped. That diagonal is a check that deals and seats replay identically, not a test of luck cancellation. The test script requires it to be exactly 0 for `passive` and `adaptive`.
++
++**Integrity caveat.** The harness runs both passes in one process, which is safe for these bots: only `adaptive` keeps state, and its in-memory model is keyed by the per-pass CSV path. A real arena must run each pass in a fresh process with fresh files. Otherwise a bot could remember its pass-1 cards, which are its pass-2 opponent's cards. See [proposal §3.7](../proposals/interface_v2.md#37-separate-persistent-state-per-evaluation-match).
++
++### Round robin, 5,000 deals per pair (10,000 hands)
++
++The row bot's result against the column bot, in bb/100, shown as mean ± 1.96·paired SE. Bold means the 95% interval excludes 0.
++
++| | random | passive | tight_passive | loose_aggressive | equity_based | adaptive |
++|---|---|---|---|---|---|---|
++| random | 0 | −66 ± 77 | **−69 ± 23** | **−989 ± 87** | **−822 ± 74** | **−840 ± 78** |
++| passive | +66 ± 77 | 0 | **+14 ± 2** | **−753 ± 35** | **−278 ± 15** | **−729 ± 31** |
++| tight_passive | **+69 ± 23** | **−14 ± 2** | 0 | +10 ± 18 | **−8 ± 7** | **−12 ± 6** |
++| loose_aggressive | **+989 ± 87** | **+753 ± 35** | −10 ± 18 | 0 | **−106 ± 33** | −37 ± 36 |
++| equity_based | **+822 ± 74** | **+278 ± 15** | **+8 ± 7** | **+106 ± 33** | 0 | **+30 ± 22** |
++| adaptive | **+840 ± 78** | **+729 ± 31** | **+12 ± 6** | +37 ± 36 | **−30 ± 22** | 0 |
++
++The loose-aggressive vs adaptive interval is [−73.0, −0.2] bb/100 from loose-aggressive's side. That is formally just significant, but it should be read as borderline.
++
++**Variance reduction** ranged from 1.02 (random vs tight-passive) to 5.91 (equity-based vs adaptive), with correlations between passes from −0.02 to −0.83:
++- It is largest between similar strategies (equity-based vs adaptive 5.91; loose-aggressive vs equity-based 3.65). There, results are driven by who gets the cards, which duplicate cancels.
++- It is smallest when one bot's mistakes dominate, as with the random bot. Its losses come from its own random actions, not from the cards.
++
++**What the table says, with caution.**
++- **Ranking.** Equity-based is the only bot whose interval excludes 0 against all five others; it beats every other baseline. Adaptive beats every bot except equity-based (−30 ± 22, significant) and loose-aggressive (+37 ± 36, not significant). Tight-passive's ±18 against loose-aggressive also contains 0.
++- **Adaptive vs equity-based.** Adaptive uses the same equity rules plus adjustments, and the adjustments cost it here. A likely reason is that its priors and adjustment strengths are hand-set, not tuned. This is a single 5,000-deal estimate against one opponent, not a general verdict on adaptation.
++- **Limits.** These are 100-big-blind matches with stacks reset each hand, in this harness, not the arena. Rankings can change with stack depth and against other opponents.
++
++Reproduce one pair, then the whole table:
++
++```bash
++bash tests/baseline_bots/duplicate.sh BOT_A BOT_B 5000 1
++```
++
++```bash
++bash tests/baseline_bots/round_robin.sh 5000 1
++```
++
++The round robin takes about 2 minutes.
++
+ ## Interface limitations
+ 
+-These are reported here rather than worked around by changing the interface or inventing information.
++These are reported here rather than worked around by changing the interface or inventing information. A proposed revision that addresses all of them is in [docs/proposals/interface_v2.md](../proposals/interface_v2.md); the official interface is unchanged.
+ 
+ 1. **The `action_history` encoding is not documented.** The header says it uses "an arena-defined, documented encoding", but that documentation is not in the repository. No bot parses it. The adaptive bot infers opponent actions from public state instead, which leaves the blind spots below. Once the encoding is published, parsing it would close most of them.
+ 2. **The adaptive bot cannot see everything the opponent does:**
+@@ -329,4 +485,14 @@ build/gen_preflop_table 200000 > build/preflop_table.json
+ python3 tools/baseline_bots/update_preflop_table.py build/preflop_table.json
+ ```
+ 
++Statistics and duplicate matches:
++
++```bash
++bash tests/baseline_bots/selfplay_study.sh 20 2000 50000
++```
++
++```bash
++bash tests/baseline_bots/round_robin.sh 5000 1
++```
++
+ To submit a bot, use `baseline_bots/<name>/<name>.cpp` and `<name>.json`. Compile the `.cpp` with `poker_bot_interface.hpp` on the include path.
+diff --git a/tests/baseline_bots/duplicate.sh b/tests/baseline_bots/duplicate.sh
+new file mode 100644
+index 0000000..61f5aea
+--- /dev/null
++++ b/tests/baseline_bots/duplicate.sh
+@@ -0,0 +1,17 @@
++#!/usr/bin/env bash
++# Duplicate match between two baseline bots (or a bot and itself).
++#   bash tests/baseline_bots/duplicate.sh BOT_A BOT_B [DEALS] [SEED] [STACK_BB]
++# Builds a two-bot harness (each bot compiled with make_move renamed), then
++# plays every deal twice with the bots in swapped seats. See the
++# run_duplicate comment in harness.cpp for the statistics.
++set -euo pipefail
++cd "$(dirname "$0")/../.."
++A=$1; B=$2; DEALS=${3:-5000}; SEED=${4:-1}; STACK=${5:-100}
++F="-std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror"
++mkdir -p build/dup
++[[ build/dup/${A}_a.o -nt baseline_bots/$A/$A.cpp ]] || g++ $F -I . -Dmake_move=make_move_a -c baseline_bots/$A/$A.cpp -o build/dup/${A}_a.o
++[[ build/dup/${B}_b.o -nt baseline_bots/$B/$B.cpp ]] || g++ $F -I . -Dmake_move=make_move_b -c baseline_bots/$B/$B.cpp -o build/dup/${B}_b.o
++[[ build/dup/harness2.o -nt tests/baseline_bots/harness.cpp ]] || g++ $F -I . -DTWO_BOTS -c tests/baseline_bots/harness.cpp -o build/dup/harness2.o
++g++ build/dup/harness2.o build/dup/${A}_a.o build/dup/${B}_b.o -o build/dup/dup_${A}_${B}
++build/dup/dup_${A}_${B} duplicate "a=baseline_bots/$A/$A.json" "b=baseline_bots/$B/$B.json" "$DEALS" "$SEED" \
++  "build/work/dup/${A}_vs_${B}" "$STACK"
+diff --git a/tests/baseline_bots/harness.cpp b/tests/baseline_bots/harness.cpp
+index 816a428..14c297d 100644
+--- a/tests/baseline_bots/harness.cpp
++++ b/tests/baseline_bots/harness.cpp
+@@ -1,32 +1,78 @@
+-// Test harness for the baseline bots. Link it with ONE bot's .cpp:
++// Test harness for the baseline bots.
++//
++// Single-bot build (link with ONE bot):
+ //   g++ -std=c++17 -O2 -I . baseline_bots/X/X.cpp tests/baseline_bots/harness.cpp -o build/test_X
++// Two-bot build (for duplicate matches between different bots): compile each
++// bot with make_move renamed, then link both with -DTWO_BOTS:
++//   g++ -std=c++17 -O2 -I . -Dmake_move=make_move_a -c baseline_bots/X/X.cpp -o build/X_a.o
++//   g++ -std=c++17 -O2 -I . -Dmake_move=make_move_b -c baseline_bots/Y/Y.cpp -o build/Y_b.o
++//   g++ -std=c++17 -O2 -I . -DTWO_BOTS tests/baseline_bots/harness.cpp build/X_a.o build/Y_b.o -o build/dup_X_Y
++// Every bot keeps its helpers in an anonymous namespace, so only make_move
++// needs renaming.
+ //
+-// Modes
+-//   test_X fuzz  MODEL_JSON N SEED            random legal decision points
+-//   test_X edge  MODEL_JSON                   named edge cases (min/max raise, all-in, ...)
+-//   test_X match MODEL_JSON OPP HANDS SEED TRAINING [FIRST_HAND_ID] [STACK_BB]
+-//         plays HANDS heads-up hands against a scripted opponent
+-//         (folder, station, maniac, random, self) and reports the result.
++// Modes (single-bot build unless noted)
++//   fuzz  MODEL N SEED          random legal decision points
++//   edge  MODEL                 named edge cases (min/max raise, all-in, ...)
++//   match MODEL OPP HANDS SEED TRAINING [FIRST_HAND_ID] [STACK_BB]
++//         HANDS hands against a scripted opponent (folder, station, maniac,
++//         random) or the bot itself (self), with per-hand statistics.
++//         Deals come from one shared random stream (seeded by SEED), as in
++//         the first version of this harness, so results are reproducible.
++//   duplicate PLAYER_A PLAYER_B DEALS SEED WORKDIR [STACK_BB]     (both builds)
++//         Duplicate match: every deal is played twice with the players in
++//         swapped seats, and the result is analysed as paired observations.
++//         A player is bot=MODEL (single build), a=MODEL or b=MODEL (two-bot
++//         build), or script=NAME. Each bot plays each pass from its own copy
++//         of its JSON under WORKDIR, so no CSV state is shared between passes.
++//   audit HANDS SEED                                               (both builds)
++//         Settlement unit cases, then HANDS hands between scripted players
++//         with unequal random stacks, checking chip conservation every hand.
+ //
+-// Every response is checked against the legal-action rules of the interface.
+-// Exit status is non-zero on any illegal action.
++// Every bot response is checked against the legal-action rules of the
++// interface, and every hand against the accounting invariants listed at
++// Engine::play. Exit status is non-zero on any failure.
+ //
+ // This is a test driver, not an arena: it exists to produce realistic
+-// sequences of decision points. Its action_history encoding is its own
+-// ("<player_id>:<action>[:<amount>]") and the bots do not parse it.
++// sequences of decision points. Its action_history uses the encoding
++// proposed in docs/proposals/interface_v2.md (one entry per action, this
++// hand only): "<street>:<player_id>:<verb>[:<to>]", verb in post_sb, post_bb,
++// fold, check, call, raise; <to> is the player's total contribution on the
++// street after the action. At every decision the driver rebuilds pot, bets
++// and stacks from that history alone and checks them against the arguments
++// it passes, which shows the encoding is sufficient. The bots do not parse it.
+ #include "poker_bot_interface.hpp"
+ 
+ #include <algorithm>
+ #include <chrono>
++#include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
++#include <filesystem>
+ #include <map>
+ #include <random>
+ #include <string>
+ #include <vector>
+ 
++using BotFn = std::string (*)(bool, const std::string&, int, int, int, int, const std::vector<std::string>&,
++                              const std::vector<std::string>&, int, int, int, int, int, int, int, int, int, bool, bool,
++                              bool, bool, const std::vector<std::string>&);
++#ifdef TWO_BOTS
++std::string make_move_a(bool, const std::string&, int, int, int, int, const std::vector<std::string>&,
++                        const std::vector<std::string>&, int, int, int, int, int, int, int, int, int, bool, bool, bool,
++                        bool, const std::vector<std::string>&);
++std::string make_move_b(bool, const std::string&, int, int, int, int, const std::vector<std::string>&,
++                        const std::vector<std::string>&, int, int, int, int, int, int, int, int, int, bool, bool, bool,
++                        bool, const std::vector<std::string>&);
++#endif
++
+ namespace {
+ 
++#ifdef TWO_BOTS
++const BotFn kDefaultBot = nullptr;  // fuzz, edge and match need the single-bot build
++#else
++const BotFn kDefaultBot = &make_move;
++#endif
++
+ struct Args {
+     bool training = false;
+     std::string model;
+@@ -41,9 +87,9 @@ struct Args {
+ long g_calls = 0, g_illegal = 0;
+ double g_max_ms = 0, g_total_ms = 0;
+ 
+-std::string call_bot(const Args& a) {
++std::string call_bot(const Args& a, BotFn fn = kDefaultBot) {
+     auto t0 = std::chrono::steady_clock::now();
+-    std::string r = make_move(a.training, a.model, a.hand_id, a.player_id, a.dealer_id, a.street, a.hole, a.board,
++    std::string r = fn(a.training, a.model, a.hand_id, a.player_id, a.dealer_id, a.street, a.hole, a.board,
+                               a.pot, a.my_stack, a.opp_stack, a.my_bet, a.opp_bet, a.sb, a.bb, a.min_raise_to,
+                               a.max_raise_to, a.can_check, a.can_call, a.can_raise, a.can_fold, a.history);
+     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+@@ -248,76 +294,204 @@ int run_edge(const std::string& model) {
+     return bad ? 1 : 0;
+ }
+ 
+-// ----------------------------------------------------------------- match ---
++// ---------------------------------------------------------------- engine ---
+ // A minimal heads-up no-limit hand driver for producing decision sequences.
+-// Stacks reset every hand; the dealer posts the small blind and acts first
+-// preflop, last postflop. Minimum raise = current bet + size of the last
+-// full raise (at least the big blind). An all-in for less than a full raise
+-// does not change the minimum raise size.
+-struct Engine {
+-    std::mt19937 rng;
+-    std::string model, opp;
+-    bool training = false;
+-    int sb = 1, bb = 2, stack0 = 200;
+-    long bot_net = 0;
+-    std::map<std::string, long> bot_actions;
+-
+-    std::string opponent_action(const Args& a) {
+-        if (opp == "self") return call_bot(a);
+-        if (opp == "folder") return a.can_check ? "check" : "fold";
+-        if (opp == "station") return a.can_check ? "check" : "call";
+-        if (opp == "maniac") {
+-            if (a.can_raise) {
+-                int target = a.opp_bet + (a.pot + (a.opp_bet - a.my_bet));   // pot-sized raise
+-                target = std::max(std::min(a.min_raise_to, a.max_raise_to), std::min(a.max_raise_to, target));
+-                return "raise:" + std::to_string(target);
+-            }
+-            return a.can_call ? "call" : "check";
++// The dealer posts the small blind and acts first preflop, last postflop.
++// Minimum raise = current bet + size of the last full raise (at least the
++// big blind). An all-in for less than a full raise does not change the
++// minimum raise size.
++
++// Independent 5-of-7 evaluator for showdowns: best of the 21 five-card
++// subsets, ranked by a straightforward 5-card scorer (not the bots' code).
++long score5(const int* c) {
++    int r[5], s[5];
++    for (int i = 0; i < 5; ++i) { r[i] = c[i] / 4; s[i] = c[i] % 4; }
++    std::sort(r, r + 5, std::greater<int>());
++    bool flush = s[0] == s[1] && s[1] == s[2] && s[2] == s[3] && s[3] == s[4];
++    bool distinct = r[0] != r[1] && r[1] != r[2] && r[2] != r[3] && r[3] != r[4];
++    int high = -1;
++    if (distinct && r[0] - r[4] == 4) high = r[0];
++    if (distinct && r[0] == 12 && r[1] == 3 && r[4] == 0) high = 3;  // wheel
++    int cnt[13] = {0};
++    for (int i = 0; i < 5; ++i) cnt[r[i]]++;
++    std::vector<std::pair<int, int>> g;  // (count, rank), count-major, descending
++    for (int k = 12; k >= 0; --k) if (cnt[k]) g.push_back({cnt[k], k});
++    std::stable_sort(g.begin(), g.end(), [](auto x, auto y) { return x.first > y.first; });
++    int cat;
++    if (high >= 0 && flush) cat = 8;
++    else if (g[0].first == 4) cat = 7;
++    else if (g[0].first == 3 && g[1].first == 2) cat = 6;
++    else if (flush) cat = 5;
++    else if (high >= 0) cat = 4;
++    else if (g[0].first == 3) cat = 3;
++    else if (g[0].first == 2 && g[1].first == 2) cat = 2;
++    else if (g[0].first == 2) cat = 1;
++    else cat = 0;
++    std::vector<int> slots;  // same scale for every category
++    if (cat == 8 || cat == 4) slots.push_back(high);
++    else for (auto& kv : g) slots.push_back(kv.second);
++    long v = cat;
++    for (size_t i = 0; i < 5; ++i) v = v * 13 + (i < slots.size() ? slots[i] : 0);
++    return v;
++}
++long best7(const int* c) {
++    long best = -1;
++    int pick[5];
++    for (int a = 0; a < 7; ++a) for (int b = a + 1; b < 7; ++b) {
++        int k = 0;
++        for (int i = 0; i < 7; ++i) if (i != a && i != b) pick[k++] = c[i];
++        best = std::max(best, score5(pick));
++    }
++    return best;
++}
++
++// Pot settlement, kept as a pure function so it can be unit-tested.
++//   committed[p]: every chip player p put in the pot this hand.
++//   folded: the player who folded, or -1. cmp: showdown result for player 0
++//   (+1 win, -1 loss, 0 split), used only when nobody folded.
++// Rules: chips one player put in beyond what the other matched are returned
++// to them (an uncalled bet, or the excess over an all-in for less). The
++// contested pot is 2 * min(committed); the winner takes it, a split returns
++// each player's share. Output payout[p] = chips paid back to p from the pot.
++void settle(const int committed[2], int folded, int cmp, long payout[2]) {
++    long matched = std::min(committed[0], committed[1]);
++    for (int p = 0; p < 2; ++p) payout[p] = committed[p] - matched;  // returned excess
++    int winner = folded >= 0 ? 1 - folded : (cmp > 0 ? 0 : (cmp < 0 ? 1 : -1));
++    if (winner < 0) { payout[0] += matched; payout[1] += matched; }
++    else payout[winner] += 2 * matched;
++}
++
++struct Player {
++    std::string label;      // for reports
++    BotFn fn = nullptr;     // a bot, or nullptr for a scripted player
++    std::string model;      // the bot's JSON path
++    std::string script;     // folder, station, maniac, random
++};
++
++std::string scripted_action(const std::string& name, const Args& a, std::mt19937& rng) {
++    if (name == "folder") return a.can_check ? "check" : "fold";
++    if (name == "station") return a.can_check ? "check" : "call";
++    if (name == "maniac") {
++        if (a.can_raise) {
++            int target = a.opp_bet + (a.pot + (a.opp_bet - a.my_bet));  // pot-sized raise
++            target = std::max(std::min(a.min_raise_to, a.max_raise_to), std::min(a.max_raise_to, target));
++            return "raise:" + std::to_string(target);
+         }
+-        // random
+-        std::vector<std::string> opts;
+-        if (a.can_fold && !a.can_check) opts.push_back("fold");
+-        if (a.can_check) opts.push_back("check");
+-        if (a.can_call) opts.push_back("call");
+-        if (a.can_raise) opts.push_back("raise");
+-        std::string o = opts[std::uniform_int_distribution<int>(0, static_cast<int>(opts.size()) - 1)(rng)];
+-        if (o != "raise") return o;
+-        int lo = std::min(a.min_raise_to, a.max_raise_to);
+-        return "raise:" + std::to_string(std::uniform_int_distribution<int>(lo, a.max_raise_to)(rng));
++        return a.can_call ? "call" : "check";
+     }
++    std::vector<std::string> opts;  // random
++    if (a.can_fold && !a.can_check) opts.push_back("fold");
++    if (a.can_check) opts.push_back("check");
++    if (a.can_call) opts.push_back("call");
++    if (a.can_raise) opts.push_back("raise");
++    std::string o = opts[std::uniform_int_distribution<int>(0, static_cast<int>(opts.size()) - 1)(rng)];
++    if (o != "raise") return o;
++    int lo = std::min(a.min_raise_to, a.max_raise_to);
++    return "raise:" + std::to_string(std::uniform_int_distribution<int>(lo, a.max_raise_to)(rng));
++}
+ 
+-    // Plays one hand; the bot is player 0. Returns false on an illegal action.
+-    bool play(int hand_id, int dealer) {
+-        std::vector<int> deck(52);
+-        for (int c = 0; c < 52; ++c) deck[c] = c;
+-        std::shuffle(deck.begin(), deck.end(), rng);
++// Rebuilds the public betting state from the proposed history encoding plus
++// the blinds and starting stacks. Returns false if the history is malformed.
++struct Rebuilt {
++    long pot = 0, bet[2] = {0, 0}, stack[2] = {0, 0};
++    int street = 0;
++};
++bool rebuild(const std::vector<std::string>& history, const int start_stack[2], Rebuilt& out) {
++    long committed[2] = {0, 0};
++    int street = 0;
++    for (const std::string& h : history) {
++        std::vector<std::string> f;
++        size_t a = 0;
++        for (size_t b; (b = h.find(':', a)) != std::string::npos; a = b + 1) f.push_back(h.substr(a, b - a));
++        f.push_back(h.substr(a));
++        if (f.size() < 3) return false;
++        int st = std::atoi(f[0].c_str()), p = std::atoi(f[1].c_str());
++        if (p < 0 || p > 1 || st < street || st > 3) return false;
++        if (st > street) { out.bet[0] = out.bet[1] = 0; street = st; }
++        const std::string& verb = f[2];
++        if (verb == "fold" || verb == "check") continue;
++        if (f.size() != 4) return false;
++        long to = std::atol(f[3].c_str());
++        if (to < out.bet[p]) return false;
++        committed[p] += to - out.bet[p];
++        out.bet[p] = to;
++    }
++    for (int q = 0; q < 2; ++q) out.stack[q] = start_stack[q] - committed[q];
++    out.pot = committed[0] + committed[1];
++    out.street = street;
++    return true;
++}
++
++struct HandResult {
++    bool ok = true;           // false: illegal bot action or broken invariant
++    long net[2] = {0, 0};     // chips won (+) or lost (-) by each player
++    bool showdown = false;
++    long pot = 0;             // total chips committed
++    long returned = 0;        // uncalled or unmatched chips handed back
++};
++
++long g_invariant_failures = 0;
++void invariant(bool cond, const char* what, int hand_id) {
++    if (cond) return;
++    if (++g_invariant_failures <= 20) std::printf("INVARIANT FAILED hand %d: %s\n", hand_id, what);
++}
++
++struct Engine {
++    int sb = 1, bb = 2;
++    bool training = false;
++    std::mt19937 script_rng{12345};
++    std::map<std::string, long> actions[2];
++
++    // Plays one hand. deck holds 9 cards: hole[0], hole[1], then the board.
++    // Checked every hand:
++    //   * chips posted per player (sum of the ledger) == committed[p] <= start stack
++    //   * after a call, the caller's bet equals the high bet or the caller is all-in
++    //   * after raise:N, the raiser's bet is exactly N
++    //   * at the end of each street the bets match, or someone folded or is all-in
++    //   * payout[0] + payout[1] == pot, net[0] + net[1] == 0, final stacks >= 0
++    HandResult play(Player* const seat[2], int hand_id, int dealer, const std::vector<int>& deck,
++                    const int start_stack[2]) {
++        HandResult res;
+         std::vector<std::string> hole[2] = {{card_str(deck[0]), card_str(deck[1])}, {card_str(deck[2]), card_str(deck[3])}};
+         std::vector<int> board_cards(deck.begin() + 4, deck.begin() + 9);
+-        int stack[2] = {stack0, stack0}, committed[2] = {0, 0};
++        int stack[2] = {start_stack[0], start_stack[1]}, committed[2] = {0, 0};
++        long ledger[2] = {0, 0};
+         std::vector<std::string> history;
+         int other = 1 - dealer;
+-        auto post = [&](int p, int amt) { amt = std::min(amt, stack[p]); stack[p] -= amt; committed[p] += amt; return amt; };
++        auto post = [&](int p, int amt) {
++            amt = std::max(0, std::min(amt, stack[p]));
++            stack[p] -= amt;
++            committed[p] += amt;
++            ledger[p] += amt;
++            return amt;
++        };
+         int bet[2] = {0, 0};
+         bet[dealer] = post(dealer, sb);
+         bet[other] = post(other, bb);
+-        history.push_back(std::to_string(dealer) + ":post:" + std::to_string(bet[dealer]));
+-        history.push_back(std::to_string(other) + ":post:" + std::to_string(bet[other]));
++        auto record = [&](int street, int p, const std::string& verb, int to) {
++            std::string e = std::to_string(street) + ":" + std::to_string(p) + ":" + verb;
++            if (to >= 0) e += ":" + std::to_string(to);
++            history.push_back(e);
++        };
++        record(0, dealer, "post_sb", bet[dealer]);
++        record(0, other, "post_bb", bet[other]);
+         int folded = -1;
+         for (int street = 0; street < 4 && folded < 0; ++street) {
+-            if (street > 0) { bet[0] = bet[1] = 0; }
++            if (street > 0) bet[0] = bet[1] = 0;
+             int last_raise = bb;
+             bool acted[2] = {false, false};
+             int p = street == 0 ? dealer : other;
+-            for (int guard = 0; guard < 200; ++guard) {
++            for (int guard = 0;; ++guard) {
++                if (guard > 400) { invariant(false, "betting round did not terminate", hand_id); res.ok = false; return res; }
+                 int o = 1 - p;
+                 bool p_done = acted[p] || stack[p] == 0;
+                 bool o_done = acted[o] || stack[o] == 0;
+                 bool matched = bet[0] == bet[1] || (bet[0] < bet[1] ? stack[0] == 0 : stack[1] == 0);
+                 if (p_done && o_done && matched) break;
+                 if (stack[p] == 0) { p = o; continue; }
+-                if (stack[o] == 0 && bet[p] >= bet[o]) break;   // nothing left to decide
++                if (stack[o] == 0 && bet[p] >= bet[o]) break;  // nothing left to decide
+                 Args a;
+-                a.model = model;
++                a.model = seat[p]->model;
+                 a.training = training;
+                 a.hand_id = hand_id;
+                 a.player_id = p;
+@@ -342,138 +516,395 @@ struct Engine {
+                 a.can_fold = to_call > 0;
+                 a.can_raise = stack[p] > to_call && stack[o] > 0;
+                 a.history = history;
+-                std::string r = p == 0 ? call_bot(a) : opponent_action(a);
++                // The history must reproduce the public state. If no action has
++                // been taken on this street yet, its bets are zero.
++                Rebuilt rb;
++                bool rebuilt_ok = rebuild(history, start_stack, rb) && rb.street <= street && rb.pot == a.pot &&
++                                  rb.stack[p] == a.my_stack && rb.stack[o] == a.opp_stack;
++                if (rebuilt_ok && rb.street == street) rebuilt_ok = rb.bet[p] == a.my_bet && rb.bet[o] == a.opp_bet;
++                if (rebuilt_ok && rb.street < street) rebuilt_ok = a.my_bet == 0 && a.opp_bet == 0;
++                invariant(rebuilt_ok, "public state not reproducible from action_history", hand_id);
++                std::string r = seat[p]->fn ? call_bot(a, seat[p]->fn) : scripted_action(seat[p]->script, a, script_rng);
+                 std::string why;
+                 int raise_to = 0;
+                 if (!is_legal(r, a, why, &raise_to)) {
+-                    if (p == 0 || opp == "self") { check(r, a, "match"); return false; }
+-                    r = a.can_check ? "check" : "fold";   // scripted opponent bug: never expected
++                    check(r, a, seat[p]->label.c_str());
++                    res.ok = false;
++                    return res;
+                 }
+-                if (p == 0) bot_actions[r.rfind("raise:", 0) == 0 ? "raise" : r]++;
++                actions[p][r.rfind("raise:", 0) == 0 ? "raise" : r]++;
+                 acted[p] = true;
+-                if (r == "fold") { folded = p; history.push_back(std::to_string(p) + ":fold"); break; }
+-                if (r == "check") { history.push_back(std::to_string(p) + ":check"); }
+-                else if (r == "call") {
+-                    post(p, to_call);
+-                    bet[p] += std::min(to_call, a.my_stack);
+-                    history.push_back(std::to_string(p) + ":call");
++                if (r == "fold") { folded = p; record(street, p, "fold", -1); break; }
++                if (r == "check") {
++                    record(street, p, "check", -1);
++                } else if (r == "call") {
++                    bet[p] += post(p, to_call);
++                    invariant(bet[p] == high || stack[p] == 0, "call left the caller short without all-in", hand_id);
++                    record(street, p, "call", bet[p]);
+                 } else {
+-                    int add = raise_to - bet[p];
+-                    post(p, add);
++                    post(p, raise_to - bet[p]);
+                     int size = raise_to - high;
+-                    if (size >= last_raise) last_raise = size;   // full raise reopens and sets the size
++                    if (size >= last_raise) last_raise = size;  // a full raise sets the new minimum
+                     bet[p] = raise_to;
++                    invariant(bet[p] == raise_to && stack[p] >= 0, "raise not applied exactly", hand_id);
+                     acted[o] = false;
+-                    history.push_back(std::to_string(p) + ":raise:" + std::to_string(raise_to));
++                    record(street, p, "raise", raise_to);
+                 }
+                 p = o;
+             }
+-            if (stack[0] == 0 || stack[1] == 0) {
+-                // All-in and matched: deal out the rest without more decisions.
+-                if (folded < 0) street = 3;
++            if (folded < 0) {
++                bool matched = bet[0] == bet[1] || stack[0] == 0 || stack[1] == 0;
++                invariant(matched, "street ended with unmatched bets", hand_id);
++                if (stack[0] == 0 || stack[1] == 0) street = 3;  // all-in: run out the board
+             }
+         }
+-        // Settle. Chips beyond what the other player matched are returned.
+-        int matched = std::min(committed[0], committed[1]);
+-        int result0;  // net chips for player 0
+-        if (folded >= 0) {
+-            result0 = folded == 1 ? matched : -matched;
+-        } else {
+-            int s0 = showdown(hole[0], hole[1], board_cards);
+-            result0 = s0 > 0 ? matched : (s0 < 0 ? -matched : 0);
++        int cmp = 0;
++        if (folded < 0) {
++            int a7[7], b7[7];
++            for (int k = 0; k < 2; ++k) { a7[k] = deck[k]; b7[k] = deck[2 + k]; }
++            for (int k = 0; k < 5; ++k) a7[2 + k] = b7[2 + k] = board_cards[k];
++            long x = best7(a7), y = best7(b7);
++            cmp = x > y ? 1 : (x < y ? -1 : 0);
++            res.showdown = true;
+         }
+-        bot_net += result0;
+-        return true;
++        long payout[2];
++        settle(committed, folded, cmp, payout);
++        res.pot = committed[0] + committed[1];
++        res.returned = std::labs(committed[0] - committed[1]);
++        for (int q = 0; q < 2; ++q) {
++            invariant(ledger[q] == committed[q], "ledger differs from committed chips", hand_id);
++            invariant(committed[q] <= start_stack[q], "committed more than the starting stack", hand_id);
++            invariant(stack[q] + payout[q] >= 0, "negative final stack", hand_id);
++            res.net[q] = payout[q] - committed[q];
++        }
++        invariant(payout[0] + payout[1] == res.pot, "payouts do not add up to the pot", hand_id);
++        invariant(res.net[0] + res.net[1] == 0, "net results do not sum to zero", hand_id);
++        invariant(folded < 0 || committed[folded] <= committed[1 - folded], "folder had more chips in than the winner", hand_id);
++        return res;
+     }
++};
+ 
+-    // Independent 5-of-7 evaluator for the driver: best of the 21 five-card
+-    // subsets, ranked by a straightforward 5-card scorer.
+-    static long score5(const int* c) {
+-        int r[5], s[5];
+-        for (int i = 0; i < 5; ++i) { r[i] = c[i] / 4; s[i] = c[i] % 4; }
+-        std::sort(r, r + 5, std::greater<int>());
+-        bool flush = s[0] == s[1] && s[1] == s[2] && s[2] == s[3] && s[3] == s[4];
+-        bool distinct = r[0] != r[1] && r[1] != r[2] && r[2] != r[3] && r[3] != r[4];
+-        int high = -1;
+-        if (distinct && r[0] - r[4] == 4) high = r[0];
+-        if (distinct && r[0] == 12 && r[1] == 3 && r[4] == 0) high = 3;  // wheel
+-        int cnt[13] = {0};
+-        for (int i = 0; i < 5; ++i) cnt[r[i]]++;
+-        // Order ranks by (count, rank) descending.
+-        std::vector<std::pair<int, int>> g;
+-        for (int k = 12; k >= 0; --k) if (cnt[k]) g.push_back({cnt[k], k});
+-        std::stable_sort(g.begin(), g.end(), [](auto x, auto y) { return x.first > y.first; });
+-        int cat;
+-        if (high >= 0 && flush) cat = 8;
+-        else if (g[0].first == 4) cat = 7;
+-        else if (g[0].first == 3 && g[1].first == 2) cat = 6;
+-        else if (flush) cat = 5;
+-        else if (high >= 0) cat = 4;
+-        else if (g[0].first == 3) cat = 3;
+-        else if (g[0].first == 2 && g[1].first == 2) cat = 2;
+-        else if (g[0].first == 2) cat = 1;
+-        else cat = 0;
+-        // Same scale for every category: cat, then five base-13 rank slots.
+-        std::vector<int> slots;
+-        if (cat == 8 || cat == 4) slots.push_back(high);
+-        else for (auto& kv : g) slots.push_back(kv.second);
+-        long v = cat;
+-        for (size_t i = 0; i < 5; ++i) v = v * 13 + (i < slots.size() ? slots[i] : 0);
+-        return v;
+-    }
+-    static long best7(const int* c) {
+-        long best = -1;
+-        int pick[5];
+-        for (int a = 0; a < 7; ++a) for (int b = a + 1; b < 7; ++b) {
+-            int k = 0;
+-            for (int i = 0; i < 7; ++i) if (i != a && i != b) pick[k++] = c[i];
+-            best = std::max(best, score5(pick));
++std::vector<int> deal_from(std::mt19937& rng) {
++    std::vector<int> deck(52);
++    for (int c = 0; c < 52; ++c) deck[c] = c;
++    std::shuffle(deck.begin(), deck.end(), rng);
++    deck.resize(9);
++    return deck;
++}
++
++// Deal number i of a duplicate match: depends only on (seed, i), never on
++// what the players did, so both passes see identical cards.
++std::vector<int> deal_number(unsigned seed, int i) {
++    std::seed_seq seq{seed, static_cast<unsigned>(i), 0x5eedu};
++    std::mt19937 rng(seq);
++    return deal_from(rng);
++}
++
++// ------------------------------------------------------------ statistics ---
++// For per-hand results x_1..x_n (in big blinds):
++//   mean m = sum x_i / n, sample sd s, standard error SE = s / sqrt(n),
++//   95% interval m +/- 1.96 SE (normal approximation; n is in the thousands),
++//   z = m / SE tests "true mean = 0".
++// Hands are not strictly independent for a learning bot, so a batch-means
++// SE is also reported: split the hands into consecutive batches of B, take
++// the sd of the batch means, divide by sqrt(number of batches). If hands
++// were dependent the two SEs would differ noticeably.
++struct Summary {
++    double n = 0, mean = 0, sd = 0, se = 0, batch_se = -1;  // batch_se < 0: too few batches
++};
++Summary summarize(const std::vector<double>& x, int batch = 100) {
++    Summary s;
++    s.n = static_cast<double>(x.size());
++    if (x.size() < 2) return s;
++    double sum = 0;
++    for (double v : x) sum += v;
++    s.mean = sum / s.n;
++    double ss = 0;
++    for (double v : x) ss += (v - s.mean) * (v - s.mean);
++    s.sd = std::sqrt(ss / (s.n - 1));
++    s.se = s.sd / std::sqrt(s.n);
++    size_t k = x.size() / static_cast<size_t>(batch);
++    if (k >= 5) {  // at least 5 batches for a usable batch-means SE
++        std::vector<double> means;
++        for (size_t b = 0; b < k; ++b) {
++            double t = 0;
++            for (int j = 0; j < batch; ++j) t += x[b * batch + j];
++            means.push_back(t / batch);
+         }
+-        return best;
+-    }
+-    static int parse(const std::string& s) {
+-        const std::string R = "23456789TJQKA", S = "cdhs";
+-        return static_cast<int>(R.find(s[0]) * 4 + S.find(s[1]));
++        double mm = 0;
++        for (double v : means) mm += v;
++        mm /= static_cast<double>(k);
++        double sb = 0;
++        for (double v : means) sb += (v - mm) * (v - mm);
++        s.batch_se = std::sqrt(sb / (static_cast<double>(k) - 1)) / std::sqrt(static_cast<double>(k));
+     }
+-    int showdown(const std::vector<std::string>& h0, const std::vector<std::string>& h1, const std::vector<int>& board) {
+-        int a[7], b[7];
+-        a[0] = parse(h0[0]); a[1] = parse(h0[1]);
+-        b[0] = parse(h1[0]); b[1] = parse(h1[1]);
+-        for (int k = 0; k < 5; ++k) a[2 + k] = b[2 + k] = board[k];
+-        long x = best7(a), y = best7(b);
+-        return x > y ? 1 : (x < y ? -1 : 0);
++    return s;
++}
++// One line in bb/100: mean, 95% CI, SE, batch SE, z.
++std::string batch_text(const Summary& s) {
++    if (s.batch_se < 0) return "   n/a";
++    char buf[32];
++    std::snprintf(buf, sizeof buf, "%6.1f", 100 * s.batch_se);
++    return buf;
++}
++void print_summary(const char* label, const Summary& s) {
++    std::printf("  %-26s n=%-6.0f mean %+8.1f bb/100  95%% CI [%+8.1f, %+8.1f]  SE %6.1f  batchSE %s  sd %6.2f bb/hand  z %+5.2f\n",
++                label, s.n, 100 * s.mean, 100 * (s.mean - 1.96 * s.se), 100 * (s.mean + 1.96 * s.se), 100 * s.se,
++                batch_text(s).c_str(), s.sd, s.se > 0 ? s.mean / s.se : 0.0);
++}
++double correlation(const std::vector<double>& x, const std::vector<double>& y) {
++    size_t n = std::min(x.size(), y.size());
++    if (n < 2) return 0;
++    double mx = 0, my = 0;
++    for (size_t i = 0; i < n; ++i) { mx += x[i]; my += y[i]; }
++    mx /= n; my /= n;
++    double sxy = 0, sxx = 0, syy = 0;
++    for (size_t i = 0; i < n; ++i) {
++        sxy += (x[i] - mx) * (y[i] - my);
++        sxx += (x[i] - mx) * (x[i] - mx);
++        syy += (y[i] - my) * (y[i] - my);
+     }
+-};
++    return (sxx > 0 && syy > 0) ? sxy / std::sqrt(sxx * syy) : 0;
++}
+ 
++// ----------------------------------------------------------------- match ---
+ int run_match(const std::string& model, const std::string& opp, int hands, unsigned seed, bool training,
+               int first_hand, int stack_bb) {
+     Engine e;
+-    e.rng.seed(seed);
+-    e.model = model;
+-    e.opp = opp;
+     e.training = training;
+-    e.stack0 = stack_bb * e.bb;
+-    for (int h = 0; h < hands; ++h)
+-        if (!e.play(first_hand + h, h % 2)) {
+-            std::printf("match: stopped at hand %d after an illegal action\n", first_hand + h);
++    std::mt19937 deal_rng(seed);
++    e.script_rng.seed(seed);  // the "random" opponent shares the stream, as before
++    Player bot{"bot", kDefaultBot, model, ""};
++    Player other{opp, opp == "self" ? kDefaultBot : nullptr, opp == "self" ? model : "", opp};
++    Player* const seat[2] = {&bot, &other};
++    int stacks[2] = {stack_bb * e.bb, stack_bb * e.bb};
++    std::vector<double> all, as_dealer, as_bb, showdown_x, fold_x;
++    long net = 0, dealer_hands = 0;
++    for (int h = 0; h < hands; ++h) {
++        // Legacy deal order: one stream for both deals and the random opponent.
++        std::vector<int> deck(52);
++        for (int c = 0; c < 52; ++c) deck[c] = c;
++        std::shuffle(deck.begin(), deck.end(), opp == "random" ? e.script_rng : deal_rng);
++        deck.resize(9);
++        int dealer = h % 2;
++        HandResult r = e.play(seat, first_hand + h, dealer, deck, stacks);
++        if (!r.ok) {
++            std::printf("match: stopped at hand %d\n", first_hand + h);
+             return 1;
+         }
+-    double bb100 = 100.0 * e.bot_net / e.bb / hands;
++        double x = static_cast<double>(r.net[0]) / e.bb;
++        net += r.net[0];
++        all.push_back(x);
++        (dealer == 0 ? as_dealer : as_bb).push_back(x);
++        (r.showdown ? showdown_x : fold_x).push_back(x);
++        dealer_hands += dealer == 0;
++    }
++    double bb100 = 100.0 * net / e.bb / hands;
+     std::printf("match vs %-8s hands=%d stack=%dbb net=%+ld chips (%+.1f bb/100) decisions=%ld illegal=%ld max %.2f ms |",
+-                opp.c_str(), hands, stack_bb, e.bot_net, bb100, g_calls, g_illegal, g_max_ms);
+-    for (auto& kv : e.bot_actions) std::printf(" %s=%ld", kv.first.c_str(), kv.second);
++                opp.c_str(), hands, stack_bb, net, bb100, g_calls, g_illegal, g_max_ms);
++    for (auto& kv : e.actions[0]) std::printf(" %s=%ld", kv.first.c_str(), kv.second);
+     std::printf("\n");
+-    return g_illegal ? 1 : 0;
++    Summary s = summarize(all);
++    std::printf("  stats: 95%% CI [%+.1f, %+.1f] bb/100, SE %.1f, batch SE %s, z %+.2f | seat 0 dealer in %ld of %d hands | invariant failures %ld\n",
++                100 * (s.mean - 1.96 * s.se), 100 * (s.mean + 1.96 * s.se), 100 * s.se, batch_text(s).c_str(),
++                s.se > 0 ? s.mean / s.se : 0.0, dealer_hands, hands, g_invariant_failures);
++    if (std::getenv("HARNESS_VERBOSE")) {
++        print_summary("all hands", s);
++        print_summary("bot is dealer (SB)", summarize(as_dealer));
++        print_summary("bot is big blind", summarize(as_bb));
++        print_summary("hands reaching showdown", summarize(showdown_x));
++        print_summary("hands ending in a fold", summarize(fold_x));
++    }
++    return (g_illegal || g_invariant_failures) ? 1 : 0;
++}
++
++// ------------------------------------------------------------- duplicate ---
++// Parses bot=PATH, a=PATH, b=PATH or script=NAME.
++bool parse_player(const std::string& spec, Player& p) {
++    size_t eq = spec.find('=');
++    if (eq == std::string::npos) return false;
++    std::string kind = spec.substr(0, eq), value = spec.substr(eq + 1);
++    p.label = spec;
++    if (kind == "script") { p.script = value; return true; }
++    p.model = value;
++#ifdef TWO_BOTS
++    if (kind == "a") { p.fn = &make_move_a; return true; }
++    if (kind == "b") { p.fn = &make_move_b; return true; }
++#else
++    if (kind == "bot") { p.fn = &make_move; return true; }
++#endif
++    return false;
++}
++
++// Copies a bot's JSON into DIR so that pass has its own CSV files.
++std::string private_copy(const Player& p, const std::string& dir) {
++    namespace fs = std::filesystem;
++    fs::create_directories(dir);
++    for (const auto& f : fs::directory_iterator(dir))
++        if (f.path().extension() == ".csv") fs::remove(f.path());
++    fs::path dst = fs::path(dir) / fs::path(p.model).filename();
++    fs::copy_file(p.model, dst, fs::copy_options::overwrite_existing);
++    return dst.string();
++}
++
++// Duplicate match.
++//   Pass 1: A is player 0, B is player 1.  Pass 2: B is player 0, A is player 1.
++//   Deal i and the dealer seat (i % 2) are identical in both passes, so in
++//   pass 2 A holds exactly the cards and the position B held in pass 1.
++// For each deal, A's paired result is d_i = (x_i + y_i) / 2, with x_i and y_i
++// A's chips in pass 1 and pass 2. If the card luck in a deal favours seat 0
++// by L chips, it adds about +L to x_i and -L to y_i, so it cancels in d_i.
++//   Var(d) = (Var x + Var y + 2 Cov(x, y)) / 4,
++// and the luck makes Cov(x, y) negative, which is the variance reduction.
++// The deals are independent, so SE(mean d) = sd(d) / sqrt(deals) is a valid
++// paired standard error. For comparison the report also gives the SE you
++// would get by treating the 2 * deals hands as independent, and the ratio
++// of the two variances (the effective sample-size multiplier).
++int run_duplicate(const std::string& spec_a, const std::string& spec_b, int deals, unsigned seed,
++                  const std::string& workdir, int stack_bb) {
++    Player A, B;
++    if (!parse_player(spec_a, A) || !parse_player(spec_b, B)) {
++        std::fprintf(stderr, "bad player spec (use bot=PATH, a=PATH, b=PATH or script=NAME)\n");
++        return 2;
++    }
++    Engine e;
++    int stacks[2] = {stack_bb * e.bb, stack_bb * e.bb};
++    std::vector<double> x(deals), y(deals);
++    long dealer_count[2] = {0, 0};  // hands with A as dealer, per pass
++    for (int pass = 0; pass < 2; ++pass) {
++        Player a = A, b = B;
++        std::string tag = pass == 0 ? "pass1" : "pass2";
++        if (a.fn) a.model = private_copy(A, workdir + "/" + tag + "_A");
++        if (b.fn) b.model = private_copy(B, workdir + "/" + tag + "_B");
++        Player* seat0 = pass == 0 ? &a : &b;
++        Player* seat1 = pass == 0 ? &b : &a;
++        Player* const seat[2] = {seat0, seat1};
++        int a_index = pass == 0 ? 0 : 1;
++        e.script_rng.seed(seed + 1000003u * (pass + 1));
++        for (int i = 0; i < deals; ++i) {
++            std::vector<int> deck = deal_number(seed, i);
++            int dealer = i % 2;
++            HandResult r = e.play(seat, i + 1, dealer, deck, stacks);
++            if (!r.ok) {
++                std::printf("duplicate: stopped at deal %d of %s\n", i + 1, tag.c_str());
++                return 1;
++            }
++            double v = static_cast<double>(r.net[a_index]) / e.bb;
++            (pass == 0 ? x : y)[i] = v;
++            dealer_count[pass] += dealer == a_index;
++        }
++    }
++    // "both" lists pass 1 then pass 2 (not interleaved), so a batch of
++    // consecutive hands does not contain both halves of a pair.
++    std::vector<double> d(deals), both(x);
++    both.insert(both.end(), y.begin(), y.end());
++    for (int i = 0; i < deals; ++i) d[i] = 0.5 * (x[i] + y[i]);
++    Summary sd = summarize(d), sx = summarize(x), sy = summarize(y), sb = summarize(both);
++    double rho = correlation(x, y);
++    std::printf("duplicate %s vs %s: %d deals x 2 passes, stack %dbb, illegal=%ld, invariant failures=%ld\n",
++                A.label.c_str(), B.label.c_str(), deals, stack_bb, g_illegal, g_invariant_failures);
++    std::printf("  A is dealer in %ld of %d hands in pass 1 and %ld of %d in pass 2\n", dealer_count[0], deals,
++                dealer_count[1], deals);
++    print_summary("A, pass 1 (seat 0)", sx);
++    print_summary("A, pass 2 (seat 1)", sy);
++    print_summary("A, unpaired (2n hands)", sb);
++    print_summary("A, paired duplicate", sd);
++    if (sd.se > 0)
++        std::printf("  corr(pass1, pass2) %+.3f | variance reduction: unpaired SE^2 / paired SE^2 = %.2f\n", rho,
++                    (sb.se * sb.se) / (sd.se * sd.se));
++    else
++        std::printf("  corr(pass1, pass2) %+.3f | paired results identically zero: the luck cancels completely\n", rho);
++    std::printf("DUPLICATE_RESULT A=%s B=%s deals=%d mean_bb100=%.2f se_bb100=%.2f lo=%.2f hi=%.2f unpaired_se_bb100=%.2f corr=%.4f\n",
++                A.label.c_str(), B.label.c_str(), deals, 100 * sd.mean, 100 * sd.se, 100 * (sd.mean - 1.96 * sd.se),
++                100 * (sd.mean + 1.96 * sd.se), 100 * sb.se, rho);
++    return (g_illegal || g_invariant_failures) ? 1 : 0;
++}
++
++// ----------------------------------------------------------------- audit ---
++int run_audit(int hands, unsigned seed) {
++    int bad = 0;
++    struct Case { int c0, c1, folded, cmp; long p0, p1; const char* name; };
++    // payout = chips returned to each player; net = payout - committed.
++    const Case cases[] = {
++        {10, 10, 1, 0, 20, 0, "player 1 folds, equal bets"},
++        {60, 20, 1, 0, 80, 0, "player 1 folds facing a bet: the uncalled 40 is returned"},
++        {100, 40, -1, 1, 140, 0, "player 1 all-in for 40, player 0 wins"},
++        {100, 40, -1, -1, 60, 80, "player 1 all-in for 40 and wins: 60 returned to player 0"},
++        {50, 50, -1, 0, 50, 50, "split pot"},
++        {100, 40, -1, 0, 100, 40, "split pot after an all-in for less"},
++        {1, 2, 0, 0, 0, 3, "small blind folds preflop"},
++    };
++    for (const auto& c : cases) {
++        int committed[2] = {c.c0, c.c1};
++        long payout[2];
++        settle(committed, c.folded, c.cmp, payout);
++        bool ok = payout[0] == c.p0 && payout[1] == c.p1;
++        std::printf("  settle: %-64s payout %ld/%ld net %+ld/%+ld %s\n", c.name, payout[0], payout[1], payout[0] - c.c0,
++                    payout[1] - c.c1, ok ? "ok" : "WRONG");
++        bad += !ok;
++    }
++    // History encoding: a known hand, then a corrupted copy that must disagree.
++    {
++        const int start[2] = {200, 150};
++        std::vector<std::string> h = {"0:0:post_sb:1", "0:1:post_bb:2", "0:0:raise:6", "0:1:call:6",
++                                      "1:1:check", "1:0:raise:8", "1:1:raise:30"};
++        Rebuilt r;
++        bool ok = rebuild(h, start, r) && r.street == 1 && r.pot == 50 && r.bet[0] == 8 && r.bet[1] == 30 &&
++                  r.stack[0] == 186 && r.stack[1] == 114;
++        std::printf("  history: known hand rebuilt (pot 50, bets 8/30, stacks 186/114) %s\n", ok ? "ok" : "WRONG");
++        bad += !ok;
++        h[3] = "0:1:call:5";  // wrong call amount
++        Rebuilt r2;
++        bool caught = !rebuild(h, start, r2) || r2.pot != 50;
++        std::printf("  history: corrupted call amount detected %s\n", caught ? "ok" : "WRONG");
++        bad += !caught;
++    }
++    // Random hands between scripted players with unequal, sometimes tiny,
++    // stacks, so all-ins for less, returned excess and blind all-ins occur.
++    std::mt19937 rng(seed);
++    Engine e;
++    const char* names[] = {"random", "maniac", "station", "folder"};
++    Player p0{"p0", nullptr, "", ""}, p1{"p1", nullptr, "", ""};
++    Player* const seat[2] = {&p0, &p1};
++    long total_net[2] = {0, 0}, showdowns = 0, returned_hands = 0, blind_allins = 0;
++    for (int h = 0; h < hands; ++h) {
++        p0.script = names[std::uniform_int_distribution<int>(0, 3)(rng)];
++        p1.script = names[std::uniform_int_distribution<int>(0, 3)(rng)];
++        int stacks[2] = {std::uniform_int_distribution<int>(1, 600)(rng), std::uniform_int_distribution<int>(1, 600)(rng)};
++        blind_allins += stacks[0] <= 2 || stacks[1] <= 2;
++        HandResult r = e.play(seat, h + 1, h % 2, deal_from(rng), stacks);
++        if (!r.ok) { ++bad; continue; }
++        total_net[0] += r.net[0];
++        total_net[1] += r.net[1];
++        showdowns += r.showdown;
++        returned_hands += r.returned > 0;
++    }
++    std::printf("audit: %d hands with unequal stacks: showdowns=%ld, hands with chips returned=%ld, tiny-stack hands=%ld, "
++                "sum of nets %+ld, invariant failures=%ld, settle case failures=%d\n",
++                hands, showdowns, returned_hands, blind_allins, total_net[0] + total_net[1], g_invariant_failures, bad);
++    return (bad || g_invariant_failures || total_net[0] + total_net[1] != 0) ? 1 : 0;
+ }
+ 
+ }  // namespace
+ 
+ int main(int argc, char** argv) {
+-    if (argc < 3) {
+-        std::fprintf(stderr, "usage: %s fuzz|edge|match MODEL_JSON ...\n", argv[0]);
++    if (argc < 2) {
++        std::fprintf(stderr, "usage: %s fuzz|edge|match|duplicate|audit ...\n", argv[0]);
+         return 2;
+     }
+-    std::string mode = argv[1], model = argv[2];
++    std::string mode = argv[1];
++    if (mode == "audit") return run_audit(argc > 2 ? std::atoi(argv[2]) : 20000, argc > 3 ? std::atoi(argv[3]) : 1);
++    if (mode == "duplicate") {
++        if (argc < 7) { std::fprintf(stderr, "duplicate PLAYER_A PLAYER_B DEALS SEED WORKDIR [STACK_BB]\n"); return 2; }
++        return run_duplicate(argv[2], argv[3], std::atoi(argv[4]), static_cast<unsigned>(std::atoi(argv[5])), argv[6],
++                             argc > 7 ? std::atoi(argv[7]) : 100);
++    }
++#ifdef TWO_BOTS
++    std::fprintf(stderr, "mode %s needs the single-bot build\n", mode.c_str());
++    return 2;
++#endif
++    if (argc < 3) { std::fprintf(stderr, "missing MODEL_JSON\n"); return 2; }
++    std::string model = argv[2];
+     if (mode == "fuzz") return run_fuzz(model, argc > 3 ? std::atoi(argv[3]) : 10000, argc > 4 ? std::atoi(argv[4]) : 1);
+     if (mode == "edge") return run_edge(model);
+     if (mode == "match") {
+diff --git a/tests/baseline_bots/round_robin.sh b/tests/baseline_bots/round_robin.sh
+new file mode 100644
+index 0000000..9333903
+--- /dev/null
++++ b/tests/baseline_bots/round_robin.sh
+@@ -0,0 +1,39 @@
++#!/usr/bin/env bash
++# Duplicate round robin of the six baseline bots. Each bot also plays itself:
++# that result is exactly 0 by construction (pass 2 replays pass 1 with the
++# seat labels swapped), so it only confirms that deals replay identically.
++#   bash tests/baseline_bots/round_robin.sh [DEALS] [SEED]
++# Prints one line per pair and a matrix of row-bot results in bb/100 with
++# 95% intervals (paired duplicate standard errors).
++set -euo pipefail
++cd "$(dirname "$0")/../.."
++DEALS=${1:-5000}; SEED=${2:-1}
++BOTS=(random passive tight_passive loose_aggressive equity_based adaptive)
++out=build/round_robin_${DEALS}.txt; : > "$out"
++for ((i = 0; i < ${#BOTS[@]}; i++)); do
++  for ((j = i; j < ${#BOTS[@]}; j++)); do
++    bash tests/baseline_bots/duplicate.sh "${BOTS[i]}" "${BOTS[j]}" "$DEALS" "$SEED" | tee -a "$out" | grep -E "^duplicate|paired duplicate|corr"
++  done
++done
++python3 - "$out" <<'PY'
++import re, sys
++rows = {}
++for line in open(sys.argv[1]):
++    if line.startswith("DUPLICATE_RESULT"):
++        kv = dict(x.split("=", 1) for x in line.split()[1:])
++        a = re.search(r"baseline_bots/(\w+)/", kv["A"]).group(1)
++        b = re.search(r"baseline_bots/(\w+)/", kv["B"]).group(1)
++        m, se = float(kv["mean_bb100"]), float(kv["se_bb100"])
++        rows[(a, b)] = (m, se); rows[(b, a)] = (-m, se) if a != b else (m, se)
++bots = ["random", "passive", "tight_passive", "loose_aggressive", "equity_based", "adaptive"]
++print("\nRow bot's result vs column bot, bb/100, mean +/- 1.96 SE (paired duplicate):")
++print("| | " + " | ".join(bots) + " |"); print("|---" * (len(bots) + 1) + "|")
++for a in bots:
++    cells = []
++    for b in bots:
++        m, se = rows[(a, b)]
++        sig = "**" if abs(m) > 1.96 * se and se > 0 else ""
++        cells.append(f"{sig}{m:+.0f} ± {1.96*se:.0f}{sig}")
++    print(f"| {a} | " + " | ".join(cells) + " |")
++print("Bold: the 95% interval excludes 0.")
++PY
+diff --git a/tests/baseline_bots/run_all.sh b/tests/baseline_bots/run_all.sh
+index 778f173..7e7a8ce 100644
+--- a/tests/baseline_bots/run_all.sh
++++ b/tests/baseline_bots/run_all.sh
+@@ -10,7 +10,9 @@ CXX="${CXX:-g++}"
+ FLAGS="-std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror"
+ FUZZ_N=${FUZZ_N:-20000}
+ HANDS=${HANDS:-2000}
+-if [[ "${QUICK:-0}" == "1" ]]; then FUZZ_N=2000; HANDS=300; fi
++AUDIT_N=${AUDIT_N:-20000}
++DUP_N=${DUP_N:-2000}
++if [[ "${QUICK:-0}" == "1" ]]; then FUZZ_N=2000; HANDS=300; AUDIT_N=2000; DUP_N=300; fi
+ mkdir -p build
+ fail=0
+ 
+@@ -58,5 +60,23 @@ done
+ echo "== adaptive: training/evaluation separation and opponent inference"
+ python3 tests/baseline_bots/check_adaptive.py || fail=1
+ 
++echo "== hand driver audit: settlement cases, history rebuild, chip conservation with unequal stacks"
++build/test_passive audit "$AUDIT_N" 1 | grep -E "WRONG|history|^audit" || fail=1
++build/test_passive audit "$AUDIT_N" 1 >/dev/null || fail=1
++
++echo "== duplicate matches"
++# A bot against itself must score exactly 0 (pass 2 replays pass 1 with the
++# seats relabelled): checks that deals and seats are replayed identically.
++for bot in passive adaptive; do
++  out=$(build/test_$bot duplicate "bot=baseline_bots/$bot/$bot.json" "bot=baseline_bots/$bot/$bot.json" "$DUP_N" 3 "build/work/dupself/$bot")
++  echo "$out" | grep "paired duplicate"
++  echo "$out" | grep -q "mean_bb100=0.00 se_bb100=0.00" || { echo "self-duplicate of $bot is not exactly 0"; fail=1; }
++done
++# Two different bots in one binary: legality and accounting across both passes.
++bash tests/baseline_bots/duplicate.sh equity_based loose_aggressive "$DUP_N" 2 | grep -E "^duplicate|paired|corr" || fail=1
++
++echo "== proposed v2 interface draft compiles (not used by any bot)"
++echo '#include "docs/proposals/poker_bot_interface_v2_draft.hpp"' | $CXX $FLAGS -fsyntax-only -I . -x c++ - && echo "draft header ok" || fail=1
++
+ if [[ $fail -ne 0 ]]; then echo "VALIDATION FAILED"; exit 1; fi
+ echo "ALL CHECKS PASSED"
+diff --git a/tests/baseline_bots/selfplay_study.sh b/tests/baseline_bots/selfplay_study.sh
+new file mode 100644
+index 0000000..113c1d7
+--- /dev/null
++++ b/tests/baseline_bots/selfplay_study.sh
+@@ -0,0 +1,39 @@
++#!/usr/bin/env bash
++# Self-play study: are self-play win rates consistent with zero?
++#   bash tests/baseline_bots/selfplay_study.sh [SEEDS] [HANDS] [LONG_HANDS]
++# 1. For each bot, SEEDS independent self-play matches of HANDS hands (new
++#    process and fresh CSV state each time). If the per-match standard error
++#    is right, the spread of the SEEDS results should be close to it.
++# 2. One long self-play match of LONG_HANDS hands per bot.
++# Needs build/test_<bot> (built by run_all.sh).
++set -euo pipefail
++cd "$(dirname "$0")/../.."
++SEEDS=${1:-20}; HANDS=${2:-2000}; LONG=${3:-50000}
++for bot in random passive tight_passive loose_aggressive equity_based adaptive; do
++  vals=(); ses=()
++  for s in $(seq 1 "$SEEDS"); do
++    d=build/work/selfplay/$bot/$s; rm -rf "$d"; mkdir -p "$d"; cp baseline_bots/$bot/$bot.json "$d/"
++    out=$(build/test_$bot match "$d/$bot.json" self "$HANDS" $((100 + s)) 0)
++    vals+=("$(echo "$out" | sed -n 's/.*chips (\([-+0-9.]*\) bb\/100).*/\1/p')")
++    ses+=("$(echo "$out" | sed -n 's/.*SE \([0-9.]*\), batch.*/\1/p')")
++  done
++  python3 - "$bot" "$HANDS" "${vals[*]}" "${ses[*]}" <<'PY'
++import math, sys
++bot, hands = sys.argv[1], int(sys.argv[2])
++v = [float(x) for x in sys.argv[3].split()]; se = [float(x) for x in sys.argv[4].split()]
++k = len(v); m = sum(v) / k
++sd = math.sqrt(sum((x - m) ** 2 for x in v) / (k - 1))
++rms_se = math.sqrt(sum(x * x for x in se) / k)
++z = [x / s for x, s in zip(v, se) if s > 0]
++inside = sum(abs(t) <= 1.96 for t in z)
++chi2 = sum(t * t for t in z)
++print(f"{bot:17s} {k} matches x {hands} hands: mean of means {m:+7.1f} bb/100 (SE of that mean {sd / math.sqrt(k):5.1f}), "
++      f"spread across matches {sd:6.1f}, typical per-match SE {rms_se:6.1f}, |z|<=1.96 in {inside}/{len(z)}, "
++      f"sum z^2 = {chi2:5.1f} on {len(z)} df")
++PY
++done
++echo "-- long self-play matches"
++for bot in random passive tight_passive loose_aggressive equity_based adaptive; do
++  d=build/work/selfplay/$bot/long; rm -rf "$d"; mkdir -p "$d"; cp baseline_bots/$bot/$bot.json "$d/"
++  printf "%-17s " "$bot"; build/test_$bot match "$d/$bot.json" self "$LONG" 999 0 | grep "stats" | sed 's/^  //'
++done
+-- 
+2.43.0
+

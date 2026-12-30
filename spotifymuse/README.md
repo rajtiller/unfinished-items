@@ -1,6 +1,6 @@
 # SpotifyMuse
 
-**Status on 2026-12-27: live and working, with two loose ends.** Reported by the project's own chat, not re-checked.
+**Status on 2026-12-30: live and working, with one loose end.**
 
 Ask questions about Spotify streaming numbers in plain English, plus a party game, "Closest Wins".
 
@@ -10,5 +10,6 @@ Ask questions about Spotify streaming numbers in plain English, plus a party gam
 
 ## What's left
 
-- [ ] **Raj:** change the Neon database password, then update it in Netlify and in the GitHub secret.
+- [x] **Raj:** change the Neon database password, then update it in Netlify and in the GitHub secret.
 - [ ] **Raj:** play the party game with friends on real phones.
+- [x] **Claude:** answer places in rankings ("10th most streamed song") and list all of an artist's songs. Merged 2026-12-30.

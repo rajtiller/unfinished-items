@@ -8,7 +8,9 @@ Projects that aren't done yet. If a folder is here, the work is unfinished. When
 | [monikers-v2](monikers-v2/README.md) | Deploy the latest version, test joining by phone | Raj | 2026-12-27 |
 | [line-drawing-lukas-game](line-drawing-lukas-game/README.md) | Deploy the last fix, recheck, test on phones | Raj, then Claude | 2026-12-27 |
 | [last-ball](last-ball/README.md) | Put it online: Netlify and Fly.io setup | Raj | 2026-12-27 |
-| [spotifymuse](spotifymuse/README.md) | Change the database password, playtest | Raj | 2026-12-27 |
+| [spotifymuse](spotifymuse/README.md) | Playtest the party game | Raj | 2026-12-30 |
+| [new-apps](new-apps/README.md) | Ten new apps being built and reviewed, three queued | AI, then Raj | 2026-12-30 |
+| [personal-recreation](personal-recreation/README.md) | Get ChatGPT's notes on the activity levels, then build the recommendations | Raj, then AI | 2026-12-30 |
 | [mac-folder-cleanup](mac-folder-cleanup/README.md) | First batch moved. Tidy two files, approve the second batch | Raj, then Claude | 2026-12-27 |
 | [antigravity-project-factory](antigravity-project-factory/README.md) | Fix `NODE_TEST_PATTERN` template bug, onboard Playground / Raj's App | Raj, then AI | 2026-12-27 |
 | [beyond-balderdash-v2](beyond-balderdash-v2/README.md) | Playtest with 3 or more people | Raj | 2026-12-27 |

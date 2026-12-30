@@ -7,7 +7,7 @@ Projects that aren't done yet. If a folder is here, the work is unfinished. When
 | [letter-rip](letter-rip/README.md) | Put it online: game server and website | Raj: Cloudflare secrets, Netlify import | 2026-12-27 |
 | [monikers-v2](monikers-v2/README.md) | Deploy the latest version, test joining by phone | Raj | 2026-12-27 |
 | [line-drawing-lukas-game](line-drawing-lukas-game/README.md) | Deploy the last fix, recheck, test on phones | Raj, then Claude | 2026-12-27 |
-| [last-ball](last-ball/README.md) | Put it online: Netlify and Fly.io setup | Raj | 2026-12-27 |
+| [last-ball](last-ball/README.md) | Online. 3-letter codes, QR code, try it on phones | Claude, then Raj | 2026-12-30 |
 | [spotifymuse](spotifymuse/README.md) | Playtest the party game | Raj | 2026-12-30 |
 | [new-apps](new-apps/README.md) | Review and improve ten new apps, build three more | AI, then Raj | 2026-12-30 |
 | [personal-recreation](personal-recreation/README.md) | Get ChatGPT's notes on the activity levels, then build the recommendations | Raj, then AI | 2026-12-30 |

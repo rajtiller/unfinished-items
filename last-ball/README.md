@@ -1,20 +1,15 @@
 # Last Ball
 
-**Status on 2026-12-27: code done and tested, not online.** Reported by the project's own chat; the deploy steps are from the repo.
+**Status on 2026-12-30: [online](https://last-ball.fly.dev) and on [Raj's Games](https://rajs-website.netlify.app).** Two players in two browser tabs joined a room and played a full round. Not tried on real phones yet.
 
 An online game for 2 to 6 players. You secretly spread 10 balls over 10 baskets, a random basket drops each round, and the last player with balls wins.
 
 - Code: https://git.lschaefer.xyz/vibe/last-ball (private, so you need to be signed in)
-- Original chat: "Agent development planning"
+- Update it from the repo folder with `fly deploy --ha=false`. Rooms only work with a single server machine. Netlify isn't needed.
 
 ## What's left
 
-- [ ] **Raj:** do the one-time Netlify and Fly.io setup, about 10 minutes. Follow `DEPLOY.md` in the repo. Fly needs a card on file.
-- [ ] **Raj:** go live from the repo folder. Keep `--ha=false`, because rooms only work with a single server machine.
-  ```
-  fly deploy --ha=false
-  netlify deploy --build --prod
-  ```
-- [ ] **Raj, optional:** decide whether to move the repo to your own account.
+- [ ] **Claude:** 3-letter room codes and a QR code to join, like the other games (codes have 4 letters now).
 - [ ] **Claude, small:** stop the results table scrolling sideways on phones with 6 players.
 - [ ] **Raj:** on a real iPhone, check that holding a basket removes a ball.
+- [ ] **Raj, optional:** decide whether to move the repo to your own account.

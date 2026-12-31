@@ -4,6 +4,7 @@ Projects that aren't done yet. If a folder is here, the work is unfinished. When
 
 | Project | What's left | Waiting on | Checked |
 | --- | --- | --- | --- |
+| **High priority:** [rajs-app](rajs-app/README.md) | Start the AI from inside the app ("Read now"), with no chat needed | AI, then Raj | 2026-12-31 |
 | [letter-rip](letter-rip/README.md) | Put it online: game server and website | Raj: Cloudflare secrets, Netlify import | 2026-12-27 |
 | [monikers-v2](monikers-v2/README.md) | Deploy the latest version, test joining by phone | Raj | 2026-12-27 |
 | [line-drawing-lukas-game](line-drawing-lukas-game/README.md) | Deploy the last fix, recheck, test on phones | Raj, then Claude | 2026-12-27 |
@@ -17,7 +18,6 @@ Projects that aren't done yet. If a folder is here, the work is unfinished. When
 | [arrow-bluff](arrow-bluff/README.md) | Merge the deploy setup, put it online | Raj | 2026-12-27 |
 | [literature-card-game](literature-card-game/README.md) | Not started: approve the rules, pick a place to build it | Raj | 2026-12-27 |
 | [marble-machine](marble-machine/README.md) | Playtest M13, review the draft PRs | Raj | 2026-12-27 |
-| [rajs-app](rajs-app/README.md) | Review the third preview, make product decisions | Raj | 2026-12-27 |
 | [ai-code-reviewer](ai-code-reviewer/README.md) | Decide on the optional parts | Raj | 2026-12-27 |
 | [ai-playtester](ai-playtester/README.md) | Turn it on by merging Line Drawing PR #3 | Raj | 2026-12-27 |
 | [poker-bot](poker-bot/README.md) | Push the saved patches to the team repo, then review the proposal | Raj | 2026-12-27 |

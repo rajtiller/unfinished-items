@@ -10,6 +10,7 @@ An app that keeps journal entries of every kind: notes, habits, to-dos, lists an
 
 ### High priority
 
+- [ ] **AI, then Raj: capture, review, sort** (Raj's design, Dec 31). Three levels replace the Inbox: what the AI isn't sure of or suggests gets reviewed, then only entries that need an exact sub-level wait to be sorted; the rest files itself. After that: a fitting layout for each directory, and quick capture with "sort it" and "fact-check it".
 - [ ] **AI, then Raj: start the AI from inside the app, with no chat needed** (Raj's idea, Dec 31). After uploading photos, he presses something like "Read now" and Claude wakes up and reads them.
   - Today it takes a chat, or a scheduled check a few times a day once that's switched on.
   - Build it for any AI job, not only photos. The fact-check checkbox needs the same thing.

@@ -10,7 +10,6 @@ An app that keeps journal entries of every kind: notes, habits, to-dos, lists an
 
 ### High priority
 
-- [ ] **AI, then Raj: all 13 categories in the symbol menu** on the notebook checking screen (Raj, Dec 31). Eight are missing: Story, Motivation, Goals, Questions, Ideas, Mental Models, Events and Decisions. Pick the top level first, then the sub-level, like L then A. Starts when Raj has finished checking his current pages. The plan is in the repo's issues.
 - [ ] **AI, then Raj: start the AI from inside the app, with no chat needed** (Raj's idea, Dec 31). After uploading photos, he presses something like "Read now" and Claude wakes up and reads them.
   - Today it takes a chat, or a scheduled check a few times a day once that's switched on.
   - Build it for any AI job, not only photos. The fact-check checkbox needs the same thing.
@@ -20,7 +19,7 @@ An app that keeps journal entries of every kind: notes, habits, to-dos, lists an
 
 ### Next
 
-- [ ] **Raj, then Claude:** finish checking the first notebook page, then the next four. If they look good, switch on automatic reading.
+- [ ] **Raj, then Claude:** file the 53 checked entries, then switch on automatic reading.
 - [ ] **AI:** keep the connector's tool list steady, so Raj rarely has to disconnect and reconnect it. A few general tools that new features plug into would do it.
 - [ ] **AI:** turn sideways photos upright, and allow a page to be read again.
 - [ ] **AI:** text typed while editing an entry is lost if another device changes that entry at the same moment.

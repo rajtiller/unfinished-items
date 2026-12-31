@@ -19,7 +19,7 @@ An app that keeps journal entries of every kind: notes, habits, to-dos, lists an
 
 ### Next
 
-- [ ] **Raj, then Claude:** file the 53 checked entries. Automatic reading is on; see it work on the next new photo.
+- [ ] **Raj, then Claude:** file the 53 checked entries. Automatic reading is on and worked on a real page.
 - [ ] **AI:** keep the connector's tool list steady, so Raj rarely has to disconnect and reconnect it. A few general tools that new features plug into would do it.
 - [ ] **AI:** turn sideways photos upright, and allow a page to be read again.
 - [ ] **AI:** text typed while editing an entry is lost if another device changes that entry at the same moment.

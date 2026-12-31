@@ -1,6 +1,6 @@
 # New apps, started December 30, 2026
 
-**Status on 2026-12-30, 8:42 PM: all thirteen have a first version. Three are live on [Raj's Games](https://rajs-website.netlify.app).**
+**Status on 2026-12-30, 9:50 PM: all thirteen have a first version. Three are live on [Raj's Games](https://rajs-website.netlify.app).**
 
 One AI builds each app and a different one reviews it. After the fixes, each gets a second review. The code is backed up in a private repo.
 
@@ -16,9 +16,9 @@ One AI builds each app and a different one reviews it. After the fixes, each get
 | Review log | A short opinion after each book, movie or TV season | On a private trial page | Raj tries it and answers five questions |
 | Just-right trivia | Lots of questions that are neither too easy nor too hard | 794 questions. An independent check of 200 found 159 good, 34 too easy, none wrong | Fix those, then more questions |
 | Rare answers game ("Sidepick") | Name something in a category; less obvious is better. Unlimited | 357 categories. An independent check found it still refuses about 1 in 6 right answers | Let players vote on doubtful answers, or use an AI |
-| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | First review's findings fixed. A person hosts; the automatic judge is only a trial | Second review (running) |
-| What-if estimator | Works through strange questions with the math showing | First review's findings fixed | Second review (running) |
-| Magic trick trainer | Learn card tricks step by step | First review's findings fixed | Second review (running) |
+| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | Two reviews done. A person hosts; the automatic judge is only a trial | Second round of fixes (running) |
+| What-if estimator | Works through strange questions with the math showing | Two reviews done, first round of findings fixed | Second round of fixes |
+| Magic trick trainer | Learn card tricks step by step | Two reviews done, first round of findings fixed | Second round of fixes |
 
 ## What's left
 

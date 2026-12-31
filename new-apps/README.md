@@ -16,9 +16,9 @@ One AI builds each app and a different one reviews it. After the fixes, each get
 | Review log | A short opinion after each book, movie or TV season | On a private trial page | Raj tries it and answers five questions |
 | Just-right trivia | Lots of questions that are neither too easy nor too hard | 794 questions. An independent check of 200 found 159 good, 34 too easy, none wrong | Fix those, then more questions |
 | Rare answers game ("Sidepick") | Name something in a category; less obvious is better. Unlimited | 357 categories. An independent check found it still refuses about 1 in 6 right answers | Let players vote on doubtful answers, or use an AI |
-| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | Two reviews done, findings fixed. A person hosts; the automatic judge is only a trial | Fix what the last check found |
-| What-if estimator | Works through strange questions with the math showing | Two reviews done, findings fixed | Fix what the last check found |
-| Magic trick trainer | Learn card tricks step by step | Two reviews done, findings fixed | Fix what the last check found |
+| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | Two reviews done, findings fixed. A person hosts; the automatic judge is only a trial | Fixes from the last check in progress (Dec 31), then a short recheck |
+| What-if estimator | Works through strange questions with the math showing | Two reviews done, findings fixed | Fixes from the last check in progress (Dec 31), then a short recheck |
+| Magic trick trainer | Learn card tricks step by step | Two reviews done, findings fixed | Fixes from the last check in progress (Dec 31), then a short recheck |
 
 ## What's left
 

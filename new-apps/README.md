@@ -1,6 +1,6 @@
 # New apps, started December 30, 2026
 
-**Status on 2027-01-01, 6:50 AM: thirteen have a first version, a fourteenth is being built. Six are live on [Raj's Games](https://rajs-website.netlify.app).**
+**Status on 2027-01-01, 11:50 AM: all fourteen have a first version. Six are live on [Raj's Games](https://rajs-website.netlify.app).**
 
 One AI builds each app and a different one reviews it. After the fixes, each gets a second review. The code is backed up in a private repo.
 

@@ -7,7 +7,7 @@ One AI builds each app and a different one reviews it. After the fixes, each get
 | App | What it is | Status | Next |
 | --- | --- | --- | --- |
 | Keyboard shortcut trainer | Learn shortcuts by using them in realistic situations | [Live](https://rajs-website.netlify.app/games/shortcuts/) as Keycraft | Raj tries it |
-| Math drill | Fast timed arithmetic that finds your weak spots | [Live](https://rajs-website.netlify.app/games/math-drill/) as Flint | Five fixes done; an independent recheck is running (Dec 31), then Raj OKs the update |
+| Math drill | Fast timed arithmetic that finds your weak spots | [Live](https://rajs-website.netlify.app/games/math-drill/) as Flint | Recheck found two problems left; fixes are running (Dec 31), then a recheck and Raj's OK for the update |
 | Blackjack lab | Write a Python function that plays blackjack, scored against the best possible play | [Live](https://rajs-website.netlify.app/games/blackjack/) | Raj tries it |
 | Distance game | Idle game where distance is a polynomial in time | [Live](https://rajs-website.netlify.app/games/distance/). The late game still drags | Raj tries it |
 | Infinite chocolate | Idle game built on "extra piece of chocolate" illusions | [Live](https://rajs-website.netlify.app/games/chocolate/) | Raj tries it |
@@ -16,9 +16,9 @@ One AI builds each app and a different one reviews it. After the fixes, each get
 | Review log | A short opinion after each book, movie or TV season | On a private trial page | Raj tries it and answers five questions |
 | Just-right trivia | Lots of questions that are neither too easy nor too hard | 794 questions. An independent check of 200 found 159 good, 34 too easy, none wrong | Fix those, then more questions |
 | Rare answers game ("Sidepick") | Name something in a category; less obvious is better. Unlimited | 357 categories. An independent check found it still refuses about 1 in 6 right answers | Let players vote on doubtful answers, or use an AI |
-| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | Two reviews done, findings fixed. A person hosts; the automatic judge is only a trial | Fixes from the last check done; a short independent recheck is running (Dec 31) |
-| What-if estimator | Works through strange questions with the math showing | Two reviews done, findings fixed | Fixes from the last check done; a short independent recheck is running (Dec 31) |
-| Magic trick trainer | Learn card tricks step by step | Two reviews done, findings fixed | Fixes from the last check done; a short independent recheck is running (Dec 31) |
+| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | Two reviews done, findings fixed. A person hosts; the automatic judge is only a trial | Recheck found a problem left; fixes are running (Dec 31), then a recheck |
+| What-if estimator | Works through strange questions with the math showing | Two reviews done, findings fixed | Passed its recheck (Dec 31). Raj decides whether it goes online |
+| Magic trick trainer | Learn card tricks step by step | Two reviews done, findings fixed | Recheck found a problem left; fixes are running (Dec 31), then a recheck |
 
 ## What's left
 

@@ -1,6 +1,6 @@
 # New apps, started December 30, 2026
 
-**Status on 2027-01-01, 4:50 PM: all fourteen have a first version. Six are live on [Raj's Games](https://rajs-website.netlify.app).**
+**Status on 2027-01-01, 9:50 PM: all fourteen have a first version. Six are live on [Raj's Games](https://rajs-website.netlify.app).**
 
 One AI builds each app and a different one reviews it. After the fixes, each gets a second review. The code is backed up in a private repo.
 
@@ -14,12 +14,12 @@ One AI builds each app and a different one reviews it. After the fixes, each get
 | Spending app | Answers questions about spending from bank files. Made-up data only | Right on 79 of 80 of its own test questions but only 8 of 60 hidden ones. Made-up data only | Decide whether an AI should read the questions |
 | Party game helper | Words, categories and numbers for games played in person | [Live](https://rajs-website.netlify.app/games/pocket-turn/) as Pocket Turn | Try it with a group |
 | Review log | A short opinion after each book, movie or TV season | On a private trial page | Raj tries it and answers five questions |
-| Just-right trivia | Lots of questions that are neither too easy nor too hard | 842 questions (Jan 1) | A fresh independent sample |
+| Just-right trivia | Lots of questions that are neither too easy nor too hard | 842 questions (Jan 1) | Fresh independent sample running |
 | Rare answers game ("Sidepick") | Name something in a category; less obvious is better. Unlimited | 357 categories. An independent check found it still refuses about 1 in 6 right answers | Let players vote on doubtful answers, or use an AI |
-| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | The full play-through found that reloading can show an answer too early, plus four smaller problems (Jan 1). A person hosts; the automatic judge is only a trial | Being fixed, then a recheck, then Raj decides |
-| What-if estimator | Works through strange questions with the math showing | The full play-through found that copying a scenario into "Build Your Own" can change its result (Jan 1) | Being fixed, then a recheck, then Raj decides |
-| Magic trick trainer | Learn card tricks step by step | Two reviews done. Hints that gave the method away are rewritten (Jan 1) | Last check and full play-through running |
-| Piano trainer | Shows the notes, listens to a MIDI keyboard and shows where you slipped | First version built: six tunes, two practice modes (Jan 1) | First independent review running; try it with a real keyboard |
+| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | All five problems from the full play-through are fixed by its builder's own report (Jan 1). A person hosts; the automatic judge is only a trial | Independent recheck running, then Raj decides |
+| What-if estimator | Works through strange questions with the math showing | The play-through's problems are fixed by its builder's own report (Jan 1) | Independent recheck running, then Raj decides |
+| Magic trick trainer | Learn card tricks step by step | The third check found five tricks whose hints say too little or too much (Jan 1) | Being fixed, then a recheck and a full play-through |
+| Piano trainer | Shows the notes, listens to a MIDI keyboard and shows where you slipped | First review done: it finds the right notes but sometimes blames correct playing, and one tune has a rhythm error (Jan 1) | Being fixed, then a recheck; try it with a real keyboard |
 
 ## What's left
 

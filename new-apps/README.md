@@ -16,9 +16,9 @@ One AI builds each app and a different one reviews it. After the fixes, each get
 | Review log | A short opinion after each book, movie or TV season | On a private trial page | Raj tries it and answers five questions |
 | Just-right trivia | Lots of questions that are neither too easy nor too hard | 825 questions. An independent sample found 93 of 120 good and no wrong facts; the weak ones are now fixed or dropped (Jan 2) | Raj tries it |
 | Rare answers game ("Sidepick") | Name something in a category; less obvious is better. Unlimited | 357 categories. An independent check found it still refuses about 1 in 6 right answers | Let players vote on doubtful answers, or use an AI |
-| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | The last two problems are fixed by its builder's own report (Jan 2). A person hosts; the automatic judge is only a trial | Last recheck running, then Raj decides |
-| What-if estimator | Works through strange questions with the math showing | The last problem is fixed by its builder's own report (Jan 2) | Last recheck running, then Raj decides |
-| Magic trick trainer | Learn card tricks step by step | The recheck found three tricks that can fail when the instructions are followed (Jan 2) | Being fixed, then a recheck and a full play-through |
+| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | Passed its last independent recheck (Jan 2). A person hosts; the automatic judge is only a trial | Raj decides whether it goes online |
+| What-if estimator | Works through strange questions with the math showing | The recheck found one problem left: some slider settings aren't kept after a reload (Jan 2) | Being fixed, then a short recheck |
+| Magic trick trainer | Learn card tricks step by step | The tricks that could fail are fixed by its builder's own report (Jan 2) | Recheck and full play-through running |
 | Piano trainer | Shows the notes, listens to a MIDI keyboard and shows where you slipped | Passed its recheck with simulated keys (Jan 2) | Raj tries it with a real keyboard |
 
 ## What's left

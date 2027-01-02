@@ -14,12 +14,12 @@ One AI builds each app and a different one reviews it. After the fixes, each get
 | Spending app | Answers questions about spending from bank files. Made-up data only | Right on 79 of 80 of its own test questions but only 8 of 60 hidden ones. Made-up data only | Decide whether an AI should read the questions |
 | Party game helper | Words, categories and numbers for games played in person | [Live](https://rajs-website.netlify.app/games/pocket-turn/) as Pocket Turn | Try it with a group |
 | Review log | A short opinion after each book, movie or TV season | On a private trial page | Raj tries it and answers five questions |
-| Just-right trivia | Lots of questions that are neither too easy nor too hard | 842 questions. A fresh independent sample found 93 of 120 good and no wrong facts (Jan 2) | The weak ones are being fixed, then Raj tries it |
+| Just-right trivia | Lots of questions that are neither too easy nor too hard | 825 questions. An independent sample found 93 of 120 good and no wrong facts; the weak ones are now fixed or dropped (Jan 2) | Raj tries it |
 | Rare answers game ("Sidepick") | Name something in a category; less obvious is better. Unlimited | 357 categories. An independent check found it still refuses about 1 in 6 right answers | Let players vote on doubtful answers, or use an AI |
-| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | The recheck found two problems left: an old link can spoil a round, and players with the same name are merged (Jan 2). A person hosts; the automatic judge is only a trial | Being fixed, then a recheck, then Raj decides |
-| What-if estimator | Works through strange questions with the math showing | The recheck found one problem left: damaged saved data can leave it blank (Jan 2) | Being fixed, then a recheck, then Raj decides |
-| Magic trick trainer | Learn card tricks step by step | The hints are fixed by its builder's own report (Jan 2) | Recheck and full play-through running |
-| Piano trainer | Shows the notes, listens to a MIDI keyboard and shows where you slipped | The first review's five findings are fixed by its builder's own report (Jan 2) | Recheck running; then try it with a real keyboard |
+| Riddle host | Lateral-thinking riddles where the app answers yes or no. Fewest questions wins, or play solo | The last two problems are fixed by its builder's own report (Jan 2). A person hosts; the automatic judge is only a trial | Last recheck running, then Raj decides |
+| What-if estimator | Works through strange questions with the math showing | The last problem is fixed by its builder's own report (Jan 2) | Last recheck running, then Raj decides |
+| Magic trick trainer | Learn card tricks step by step | The recheck found three tricks that can fail when the instructions are followed (Jan 2) | Being fixed, then a recheck and a full play-through |
+| Piano trainer | Shows the notes, listens to a MIDI keyboard and shows where you slipped | Passed its recheck with simulated keys (Jan 2) | Raj tries it with a real keyboard |
 
 ## What's left
 
